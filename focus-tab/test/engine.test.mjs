@@ -20,23 +20,24 @@ const unrelated = {
   source: 'ai',
 };
 
-test('static blocking and a temporary pass affect only the exact URL in its tab', async () => {
+test('one temporary pass allows every HTTP(S) page and tab until the shared deadline', async () => {
   const f = await fixture();
   const original = 'https://www.ablesci.com/tophot?id=1#article';
   await f.engine.dispatch({ type: 'focus:pass', payload: { url: original } }, sender);
   assert.equal(f.state.tabs.get(1).url, original);
   const [rule] = f.state.sessionRules;
-  assert.deepEqual(rule.condition.tabIds, [1]);
+  assert.equal(rule.condition.tabIds, undefined);
   assert.equal(rule.action.type, 'allow');
   const regex = new RegExp(rule.condition.regexFilter);
   assert.ok(regex.test('https://www.ablesci.com/tophot?id=1'));
-  assert.ok(!regex.test('https://www.ablesci.com/tophot?id=2'));
-  assert.ok(!regex.test('https://www.ablesci.com/tophot/123'));
-  assert.equal(await f.engine.currentPass(2, original), false);
+  assert.ok(regex.test('https://www.ablesci.com/tophot?id=2'));
+  assert.ok(regex.test('https://www.ablesci.com/tophot/123'));
+  assert.ok(regex.test('https://tophub.today/'));
+  assert.equal(await f.engine.currentPass(2, original), true);
   assert.equal(await f.engine.currentPass(1, original), true);
   f.state.tabs.get(1).url = 'https://www.ablesci.com/tophot/other';
   await f.engine.reconcile();
-  assert.ok(f.state.tabs.get(1).url.startsWith('chrome-extension://focus-test/blocked.html#url='));
+  assert.equal(f.state.tabs.get(1).url, 'https://www.ablesci.com/tophot/other');
 });
 
 test('temporary DNR allowances expire and reblock background pages while browser is unfocused', async () => {
@@ -238,7 +239,7 @@ test('extraction that observes a different page is discarded before the model re
   assert.equal(f.state.updates.length, 0);
 });
 
-test('closing a temporarily allowed tab removes both its lease and AI record', async () => {
+test('closing the initiating tab preserves the global pass and removes only its AI record', async () => {
   const f = await fixture();
   await f.engine.dispatch(
     { type: 'focus:pass', payload: { url: 'https://tophub.today/' } },
@@ -247,12 +248,12 @@ test('closing a temporarily allowed tab removes both its lease and AI record', a
   await f.api.storage.session.set({ 'aiBlock:1': { url: 'https://tophub.today/' } });
   f.state.tabs.delete(1);
   await f.engine.tabRemoved(1);
-  assert.equal(f.state.sessionRules.length, 0);
-  assert.deepEqual(f.api.storage.session.data.focusPasses, []);
+  assert.equal(f.state.sessionRules.length, 1);
+  assert.equal(f.api.storage.session.data.focusPasses[0].scope, 'global');
   assert.equal(f.api.storage.session.data['aiBlock:1'], undefined);
 });
 
-test('AI-blocked exact-page pass expires, then human correction can release that document for its task', async () => {
+test('global pass expires, then human correction can release an AI-blocked document for its task', async () => {
   const f = await fixture();
   await f.start();
   f.engine.config.aiEnabled = true;

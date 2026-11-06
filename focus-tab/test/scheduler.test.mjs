@@ -31,7 +31,7 @@ async function scheduledFixture({
   existing,
   now = 10_000_000,
 } = {}) {
-  const { api, state } = existing || chromeMock({ local, session });
+  const { api, state } = existing || chromeMock({ local: { ...local, focusConfig: { aiEnabled: true, ...local?.focusConfig } }, session });
   let instant = now,
     nextId = 0,
     queue = Promise.resolve();
@@ -387,7 +387,7 @@ test("deadline callbacks recheck focus, idle and privacy instead of blindly clas
   }
 });
 
-test("precise temporary passes still compare original URLs, not normalized tracking identities", async () => {
+test("global temporary passes cover tracking changes while AI document identities remain distinct", async () => {
   const f = await scheduledFixture();
   const original = "https://tophub.today/?source=one";
   await f.engine.dispatch(
@@ -397,7 +397,7 @@ test("precise temporary passes still compare original URLs, not normalized track
   assert.equal(await f.engine.currentPass(1, original), true);
   assert.equal(
     await f.engine.currentPass(1, "https://tophub.today/?source=two"),
-    false
+    true
   );
   assert.notEqual(
     pageIdentity({
@@ -413,7 +413,7 @@ test("precise temporary passes still compare original URLs, not normalized track
   );
 });
 
-test("a cached entertainment judgment cannot turn a precise temporary pass into a semantic URL exemption", async () => {
+test("cached entertainment judgments stay paused across URL changes during a global pass", async () => {
   let calls = 0;
   const f = await scheduledFixture({
     ai: async () => {
@@ -434,6 +434,13 @@ test("a cached entertainment judgment cannot turn a precise temporary pass into 
   const changed = original + "?spm_id_from=tracking-change";
   await f.tabEvent({ url: changed });
   assert.equal(calls, 1);
+  assert.equal(f.api.storage.session.data["aiBlock:1"].url, original);
+  assert.equal(f.state.tabs.get(1).url, changed);
+  assert.equal(f.engine.classificationStatus().code, "temporary-pass");
+  assert.equal(f.timers.size, 0);
+  f.jump(10 * 60000);
+  await f.alarm("focus-expiry");
+  await f.tick(1);
   assert.equal(f.api.storage.session.data["aiBlock:1"].url, changed);
   assert.ok(f.state.tabs.get(1).url.endsWith("blocked.html#ai"));
 });

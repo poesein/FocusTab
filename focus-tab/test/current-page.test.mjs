@@ -172,6 +172,7 @@ test('cold worker initialization and state refresh cannot start NAS requests fro
     url: 'https://www.bilibili.com/video/old',
   };
   const { api } = chromeMock({
+    local: { focusConfig: { aiEnabled: true } },
     tabs: [tab],
     session: {
       focusRuntime: {

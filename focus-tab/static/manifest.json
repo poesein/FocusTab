@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "FocusTab · 专注",
   "short_name": "专注",
-  "description": "中文新标签页、科研任务相关性判断与热点入口拦截。数据在浏览器与您指定的本机或局域网 AI 之间处理。",
-  "version": "0.1.6",
+  "description": "中文新标签页、热点入口拦截与可选的本机或局域网 AI 内容判断。网页数据仅在用户启用后发送至其指定的 Ollama 服务。",
+  "version": "0.1.8",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwVRrO4SkB+1SKbJrRsTGGy7Gjbi9mNzS6FY26RHEN/Hx1I5zxhirgPT/NFL2uUUC0HeGmFPGDcInEW3guVhaURooDHUE2bHI7TI379oqIPlVKKdEpdzdYWeL2sDDdmwlvsYXyX0GGfk+JZbYXMM1QOsrBKAyuBFFLuSZ9TliEy5tz7XE1wAM7Jp145XpHUJP1hkmE+3o9DIFHK4xBm1XI53gpC0yPriB9q+B93YWEiXCULFEuTgAXFWMG+e/PtIOh7Llwd84ztal6yAqkVrR8hG06Iyg6+DcCKrT6oHLbifayryP9Y2pajQ9JK2VD++20OErUr78B5GXKMehXs7TvQIDAQAB",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
@@ -40,11 +40,21 @@
     "notifications",
     "declarativeNetRequest"
   ],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "web_accessible_resources": [
     {
-      "resources": ["blocked.html", "app.js", "app.css"],
-      "matches": ["http://*/*", "https://*/*"]
+      "resources": [
+        "blocked.html",
+        "app.js",
+        "app.css"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
     }
   ],
   "content_security_policy": {

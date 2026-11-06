@@ -54,13 +54,13 @@ export function describePassBudget(config, saved, now = Date.now()) {
   else if (grantMinutes <= 0)
     reason = "今日临时放行总额度已用完，零点重置；冷却限制仍保留。";
   else if (cooldownUntil > now && record.lastPassEnds > now)
-    reason = "已有临时放行尚未到期，所有站点与标签页共享同一限制。";
+    reason = "所有网站与标签页正在全局放行，沿用当前截止时间，不重复扣减额度或延长。";
   else if (cooldownUntil > now)
     reason = "临时放行正在冷却，不能通过新开标签页绕过。";
   else if (grantMinutes < config.allowMinutes)
     reason = `今日剩余 ${grantMinutes} 分钟，本次只批准 ${grantMinutes} 分钟。`;
   else
-    reason = `本次可放行 ${grantMinutes} 分钟，批准即计入今日共享额度，提前结束不退回。`;
+    reason = `本次可全局放行 ${grantMinutes} 分钟，所有网站与标签页共享；批准即计入今日额度，提前结束不退回。`;
   return {
     enabled,
     dailyLimitMinutes,

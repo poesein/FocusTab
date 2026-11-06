@@ -292,7 +292,7 @@ function PassBudgetInfo({ budget, now, reused }) {
             </time>
           </p>
         )}
-      {reused && <p>沿用当前放行截止时间，不会重新扣减额度或延长。</p>}
+      {reused && <p>所有页面正在放行。沿用当前截止时间，不会重新扣减额度或延长。</p>}
     </section>
   );
 }
@@ -612,9 +612,9 @@ function App() {
               }}
             >
               {reusedPass
-                ? '返回已放行页面'
+                ? '继续浏览（全局放行中）'
                 : grantMinutes > 0
-                ? `仅此页放行 ${grantMinutes} 分钟`
+                ? `全部页面放行 ${grantMinutes} 分钟`
                 : '暂不可临时放行'}
             </Button>
           )}
@@ -639,7 +639,7 @@ function App() {
         )}
         {passEnabled && (
           <p class="fine">
-            放行只适用于当前标签页的这个网址，到期恢复拦截。每日额度按获批时长扣减，提前关页不退回。
+            放行期间，所有网站与标签页都暂停网址规则和 AI 拦截，到期恢复。关闭当前标签页不影响放行；每日额度按获批时长扣减，提前结束不退回。
           </p>
         )}
         {alerts}
@@ -1243,7 +1243,7 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                     {toggle(
                       'aiEnabled',
                       '启用 AI 判断',
-                      '只在普通页面位于前台、稳定停留且不处于隐私窗口时调用。'
+                      '启用并保存后，会把当前页面标题、清洗后的网址及可选研究目标发送到下方本机或局域网 Ollama；正文模式还会发送限长摘录。仅处理前台、非隐私窗口的已选站点。'
                     )}
                     {toggle(
                       'autoClassify',
@@ -1377,10 +1377,10 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                     )}
                     {numeric(
                       'allowMinutes',
-                      '被拦截页面临时放行（分钟）',
+                      '所有页面临时放行（分钟）',
                       1,
                       30,
-                      '只放行当前标签页的精确网址。到期恢复拦截，其他页面仍受原规则保护。',
+                      '所有网站与标签页共享这段放行时间，暂停网址规则和 AI 拦截，到期恢复；重复点击不延时、不重复扣减。',
                       draft.temporaryPassEnabled === false
                     )}
                     <div class="form-grid">
@@ -1415,12 +1415,12 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
               )}
               {section === 'privacy' && (
                 <>
-                  <p class="section-intro">不统计桌面软件，不读取浏览历史，不截图。</p>
+                  <p class="section-intro">不统计桌面软件，不读取浏览历史列表，不截图。</p>
                   <div class="settings-card">
                     <h3>AI 能看到什么</h3>
                     <p>
                       当前判断模式、可选的研究目标、当前页面标题、清洗后的网址；开启正文模式时，还包括有长度上限的正文摘录。只发送至你设置的
-                      NAS 地址，不发送整段浏览历史。
+                      本机或局域网 Ollama 地址，不发送整段浏览历史。
                     </p>
                     <p>
                       页面正文可能仍含个人信息。提取器会移除表单和可编辑内容并遮盖邮箱；只对你选择的网站启用，私密站点请勿加入。

@@ -16,7 +16,7 @@ const deferred = () => {
 };
 const sender = { tab: { id: 1 }, url: 'chrome-extension://focus-test/blocked.html' };
 
-test('fresh profiles automatically block entertainment while a saved reminder preference is preserved', () => {
+test('fresh profiles retain blocking action for opted-in AI while a saved reminder preference is preserved', () => {
   const defaults = loadConfig();
   assert.equal(defaults.autoClassify, true);
   assert.equal(defaults.aiAction, 'block');

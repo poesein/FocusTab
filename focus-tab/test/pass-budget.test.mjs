@@ -79,6 +79,12 @@ test('a shortened positive grant consumes exactly the remaining quota and exhaus
   assert.equal(result.until, f.now() + 3 * 60000);
   assert.equal(getBudget(f).usedMinutes, 3);
   addTab(f, 2);
+  const active = await f.engine.dispatch(message('blocked'), sender(2));
+  assert.equal(active.canPass, true, 'an active global pass remains reusable after quota is consumed');
+  const reused = await f.engine.dispatch(message(), sender(2));
+  assert.equal(reused.reused, true);
+  assert.equal(reused.until, result.until);
+  f.advance(3 * 60000 + 1);
   const denied = await f.engine.dispatch(message('blocked'), sender(2));
   assert.equal(denied.passBudget.remainingMinutes, 0);
   assert.equal(denied.canPass, false);
@@ -90,16 +96,17 @@ test('a shortened positive grant consumes exactly the remaining quota and exhaus
   assert.ok(!JSON.stringify(getBudget(f)).includes('http'));
 });
 
-test('same tab and exact URL reuse the original pass without extending expiry or charging twice', async () => {
+test('other tabs and sites reuse the original global pass without extending expiry or charging twice', async () => {
   const f = await fixture();
   const first = await f.engine.dispatch(message(), sender());
   f.advance(60000);
-  const state = await f.engine.dispatch(message('blocked'), sender());
+  addTab(f, 2, otherURL);
+  const state = await f.engine.dispatch(message('blocked', otherURL), sender(2));
   assert.equal(state.canPass, true);
   assert.equal(state.passBudget.canGrant, false);
   assert.equal(state.until, first.until);
   f.state.sessionRules = []; // Restore the same lease after a missing native rule.
-  const reused = await f.engine.dispatch(message(), sender());
+  const reused = await f.engine.dispatch(message('pass', otherURL), sender(2));
   assert.equal(reused.reused, true);
   assert.equal(reused.until, first.until);
   assert.equal(getBudget(f).usedMinutes, 10);
@@ -113,10 +120,13 @@ test('all sites and tabs share active-pass and post-expiry cooldown across close
   await f.api.storage.local.set({ focusConfig: f.engine.config });
   const first = await f.engine.dispatch(message(), sender());
   addTab(f, 2, otherURL);
-  await assert.rejects(f.engine.dispatch(message('pass', otherURL), sender(2)), /尚未到期/);
+  const reused = await f.engine.dispatch(message('pass', otherURL), sender(2));
+  assert.equal(reused.reused, true);
+  assert.equal(reused.until, first.until);
   f.state.tabs.delete(1);
   await f.engine.tabRemoved(1);
   assert.equal(getBudget(f).usedMinutes, 1, 'closing early never refunds');
+  assert.equal(await f.engine.currentPass(2, otherURL), true, 'closing the originating tab keeps the global pass');
   f.advance(60001);
   const next = new FocusEngine(f.api, f.enqueue, f.now);
   await next.init();
@@ -131,7 +141,7 @@ test('all sites and tabs share active-pass and post-expiry cooldown across close
   assert.equal(getBudget(f).usedMinutes, 2);
 });
 
-test('zero disables cooldown and zero daily limit is unlimited, without shortening the retained last expiry', async () => {
+test('zero cooldown and unlimited daily quota still reuse the active global pass, then allow a new grant at expiry', async () => {
   const f = await fixture();
   f.engine.config.passDailyMinutes = 0;
   f.engine.config.passCooldownMinutes = 0;
@@ -139,14 +149,22 @@ test('zero disables cooldown and zero daily limit is unlimited, without shorteni
   f.engine.config.allowMinutes = 1;
   addTab(f, 2, otherURL);
   const second = await f.engine.dispatch(message('pass', otherURL), sender(2));
-  assert.equal(second.minutes, 1);
+  assert.equal(second.reused, true);
+  assert.equal(second.until, first.until);
   assert.equal(second.passBudget.cooldownUntil, 0);
   assert.equal(second.passBudget.remainingMinutes, null);
   assert.equal(getBudget(f).lastPassEnds, first.until);
+  assert.equal(getBudget(f).usedMinutes, 10);
+  assert.equal(f.state.sessionRules.length, 1);
+  f.advance(10 * 60000 + 1);
+  const third = await f.engine.dispatch(message('pass', otherURL), sender(2));
+  assert.equal(third.reused, false);
+  assert.equal(third.minutes, 1);
   assert.equal(getBudget(f).usedMinutes, 11);
-  assert.equal(f.state.sessionRules.length, 2);
+  assert.equal(getBudget(f).lastPassEnds, third.until);
+  assert.equal(f.state.sessionRules.length, 1);
   f.engine.config.passCooldownMinutes = 10;
-  assert.equal(f.engine.passBudget().cooldownUntil, first.until + 10 * 60000);
+  assert.equal(f.engine.passBudget().cooldownUntil, third.until + 10 * 60000);
 });
 
 test('disabling passes removes registered and orphan allows and reblocks already-open background pages without refund', async () => {
@@ -311,7 +329,7 @@ test('a refund storage failure cannot recreate an allow or hide the retained deb
   assert.equal(f.engine.passBudget().usedMinutes, 10);
 });
 
-test('background enqueue serializes simultaneous cross-tab requests and cannot overdraw the daily limit', async () => {
+test('background enqueue reuses simultaneous cross-tab requests without double charging the daily limit', async () => {
   const { api, state } = chromeMock({
     local: {
       focusConfig: {
@@ -339,9 +357,9 @@ test('background enqueue serializes simultaneous cross-tab requests and cannot o
         assert.equal(listener(message('pass', target), sender(id), resolve), true);
       });
     const results = await Promise.all([request(1, url), request(2, otherURL)]);
-    assert.equal(results.filter((r) => r.ok).length, 1);
-    assert.equal(results.filter((r) => !r.ok).length, 1);
-    assert.match(results.find((r) => !r.ok).error, /额度已用完/);
+    assert.equal(results.filter((r) => r.ok).length, 2);
+    assert.equal(results.filter((r) => r.data.reused).length, 1);
+    assert.equal(results[0].data.until, results[1].data.until);
     assert.equal(api.storage.local.data.focusPassBudget.usedMinutes, 10);
     assert.equal(state.sessionRules.length, 1);
   } finally {

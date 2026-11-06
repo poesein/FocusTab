@@ -18,11 +18,25 @@ import {
   semanticPageURL,
 } from "./page-identity.mjs";
 import { applyInitialActionPreset } from "./deployment.mjs";
+import { blockedPayload } from "./blocked-location.mjs";
 import {
   describePassBudget,
   normalizePassBudget,
   reservePass,
 } from "./pass-budget.mjs";
+
+const GLOBAL_PASS_RULE_ID = 100001;
+function globalPassRule() {
+  return {
+    id: GLOBAL_PASS_RULE_ID,
+    priority: 10,
+    action: { type: "allow" },
+    condition: {
+      regexFilter: "^https?://",
+      resourceTypes: ["main_frame"],
+    },
+  };
+}
 
 export class FocusEngine {
   constructor(
@@ -59,6 +73,7 @@ export class FocusEngine {
     this.feedback = [];
     this.config = loadConfig();
     this.passBudgetRecord = normalizePassBudget(null, this.now());
+    this.globalPassUntil = 0;
     this.pending = null;
     this.popupFocus = null;
     this.focusTransition = null;
@@ -129,6 +144,7 @@ export class FocusEngine {
     if (
       !active ||
       !context ||
+      this.hasGlobalPass() ||
       !this.config.aiEnabled ||
       this.pending ||
       !canAnalyze(active.url, this.config)
@@ -368,6 +384,11 @@ export class FocusEngine {
       code,
       message,
     });
+    if (this.hasGlobalPass())
+      return {
+        ...status("temporary-pass", "所有页面临时放行中，网址拦截与 AI 判断暂停，到期后恢复。"),
+        passUntil: this.globalPassUntil,
+      };
     if (!this.config.aiEnabled)
       return status("disabled", "AI 内容判断已关闭，网址规则仍生效。");
     if (!context)
@@ -424,18 +445,7 @@ export class FocusEngine {
     );
   }
   async tabRemoved(tabId) {
-    const { focusPasses = [] } = await this.api.storage.session.get(
-      "focusPasses"
-    );
-    const removed = focusPasses.filter((p) => p.tabId === tabId);
-    if (removed.length) {
-      await this.api.declarativeNetRequest.updateSessionRules({
-        removeRuleIds: removed.map((p) => p.ruleId),
-      });
-      await this.api.storage.session.set({
-        focusPasses: focusPasses.filter((p) => p.tabId !== tabId),
-      });
-    }
+    // A global pass belongs to the browser session, not its initiating tab.
     await this.api.storage.session.remove("aiBlock:" + tabId);
     await this.reconcile();
   }
@@ -687,7 +697,7 @@ export class FocusEngine {
       };
     } else {
       // Tracking/branding changes do not reset dwell or cancel the semantic
-      // document, but exact URL passes and any navigation retain the live URL.
+      // document; navigation still retains the live URL.
       this.runtime.active.url = tab.url;
       this.runtime.active.title = (tab.title || "").slice(0, 300);
       this.runtime.active.identity = identity;
@@ -724,7 +734,7 @@ export class FocusEngine {
       await this.saveRuntime();
       return;
     }
-    // Exact-page passes are session rules, never whole-site exceptions.
+    // The same bounded pass covers every ordinary page and tab.
     const pass = await this.currentPass(tab.id, tab.url);
     const block = blockedBy(tab.url, this.config);
     const aiBlock = await this.aiBlock(tab.id, tab.url);
@@ -742,59 +752,73 @@ export class FocusEngine {
     }
     const changed = old?.identity !== pageIdentity(tab);
     this.updateActive(tab);
+    if (pass) {
+      this.cancelPending();
+      this.runtime.judgment = null;
+      await this.api.action.setBadgeText({ text: "" });
+      await this.saveRuntime();
+      return;
+    }
     if (changed) {
       await this.api.action.setBadgeText({ text: "" });
     }
     if (analyze) this.maybeAI();
     await this.saveRuntime();
   }
-  async currentPass(tabId, raw) {
-    if (!this.config.temporaryPassEnabled) return false;
+  hasGlobalPass() {
+    return this.config.temporaryPassEnabled && this.globalPassUntil > this.now();
+  }
+  activePass(passes) {
+    if (!this.config.temporaryPassEnabled) return null;
+    // Older releases stored tab/URL leases. Preserve their remaining approved
+    // time on upgrade, merging them without extending or charging for it.
+    return passes.filter((p) =>
+      Number.isFinite(p.until) && p.until > this.now() &&
+      (p.scope === "global" || (Number.isInteger(p.tabId) && httpURL(p.url)))
+    ).sort((a, b) => b.until - a.until)[0] || null;
+  }
+  async currentPass(_tabId, raw) {
+    if (raw !== undefined && !httpURL(raw)) return false;
     const { focusPasses = [] } = await this.api.storage.session.get(
       "focusPasses"
     );
-    return focusPasses.some(
-      (p) => p.tabId === tabId && p.url === raw && p.until > this.now()
-    );
+    return !!this.activePass(focusPasses);
   }
   async expirePasses() {
     const { focusPasses = [] } = await this.api.storage.session.get(
       "focusPasses"
     );
-    const keep = focusPasses.filter(
-      (p) => this.config.temporaryPassEnabled && p.until > this.now()
-    );
-    const liveIds = new Set(keep.map((p) => p.ruleId));
+    const live = this.activePass(focusPasses);
+    const keep = live
+      ? [{ scope: "global", ruleId: GLOBAL_PASS_RULE_ID, until: live.until }]
+      : [];
     const rules = await this.api.declarativeNetRequest.getSessionRules();
-    const revokedRules = rules.filter((rule) => !liveIds.has(rule.id));
-    if (revokedRules.length)
+    const desired = live ? globalPassRule() : null;
+    const restored = desired && rules.some((rule) =>
+      rule.id === desired.id && rule.priority === desired.priority &&
+      rule.action?.type === "allow" && rule.condition &&
+      Object.keys(rule.condition).every((key) => key in desired.condition) &&
+      rule.condition.regexFilter === desired.condition.regexFilter &&
+      JSON.stringify(rule.condition.resourceTypes) === JSON.stringify(desired.condition.resourceTypes)
+    );
+    const revokedRules = rules.filter((rule) => !restored || rule.id !== desired.id);
+    if (revokedRules.length || (desired && !restored))
       await this.api.declarativeNetRequest.updateSessionRules({
         removeRuleIds: revokedRules.map((rule) => rule.id),
+        addRules: desired && !restored ? [desired] : [],
       });
-    const revoked = focusPasses.filter((p) => !keep.includes(p));
-    // Native rules have no expiry of their own. Orphans must be removed even
-    // without a recorded lease, and their already-open background pages checked.
-    for (const rule of revokedRules) {
-      for (const tabId of rule.condition?.tabIds || []) {
-        if (!revoked.some((p) => p.tabId === tabId))
-          revoked.push({ tabId, ruleId: rule.id, url: null, until: 0 });
-      }
-    }
+    this.globalPassUntil = live?.until || 0;
+    // Native rules have no expiry. Once the pass ends (or an orphan is
+    // removed), enforce existing URL/AI decisions across every open window.
     let navigationError;
-    for (const pass of revoked) {
-      let tab;
+    if (!live && (focusPasses.length || revokedRules.length)) {
       try {
-        tab = await this.api.tabs.get(pass.tabId);
-      } catch {
-        continue; // A closed tab needs no redirect or lease.
-      }
-      if (
-        !this.config.temporaryPassEnabled ||
-        !pass.url ||
-        tab.url === pass.url
-      ) {
-        const aiBlock = await this.aiBlock(tab.id, tab.url);
-        if (blockedBy(tab.url, this.config) || aiBlock) {
+        const tabs = await this.api.tabs.query({});
+        for (const tab of tabs) {
+          if (tab.incognito || !httpURL(tab.url)) continue;
+          const aiBlock = await this.aiBlock(tab.id, tab.url);
+          if (!blockedBy(tab.url, this.config) && !aiBlock) continue;
+          if (!(await this.tabStillAt(tab))) continue;
           try {
             await this.api.tabs.update(tab.id, {
               url:
@@ -802,19 +826,24 @@ export class FocusEngine {
                 (aiBlock ? "#ai" : "#url=" + encodeURIComponent(tab.url)),
             });
           } catch (error) {
-            // The allow is already removed; retain only an expired retry lease
-            // so a transient navigation failure also gets retried in background.
-            keep.push({ ...pass, url: tab.url, until: 0 });
-            navigationError = error;
+            // Closing a tab between query and update needs no retry. Other
+            // transient navigation failures are retried on the next wake.
+            try { await this.api.tabs.get(tab.id); navigationError = error; }
+            catch { /* Closed tab. */ }
           }
         }
+      } catch (error) {
+        navigationError = error;
       }
     }
+    if (navigationError)
+      keep.push({ scope: "global", ruleId: GLOBAL_PASS_RULE_ID, until: 0 });
     if (JSON.stringify(keep) !== JSON.stringify(focusPasses))
       await this.api.storage.session.set({ focusPasses: keep });
     if (navigationError) throw navigationError;
   }
   async contextIsCurrent(context, active, allowTransition = false) {
+    if (this.hasGlobalPass()) return false;
     const current = this.effectiveContext();
     if (!current || current.id !== context.id || current.mode !== context.mode)
       return false;
@@ -827,6 +856,7 @@ export class FocusEngine {
     return !!tab && pageIdentity(tab) === active.identity;
   }
   async applyJudgment(result, active, context, key, notify = true) {
+    if (await this.currentPass(active.tabId, active.url)) return;
     await this.api.action.setBadgeBackgroundColor({
       color: result.label === "unrelated" ? "#b76725" : "#386e59",
     });
@@ -865,7 +895,7 @@ export class FocusEngine {
         result.reason
       );
     // A notification/badge API await can race navigation. Resolve the current
-    // exact URL again before any enforcement, retaining precise pass scope.
+    // URL again before any enforcement.
     if (!(await this.contextIsCurrent(context, active, !!this.pending))) return;
     const target = this.currentCandidate;
     if (!target || !canAnalyze(target.url, this.config)) return;
@@ -891,10 +921,12 @@ export class FocusEngine {
     }
   }
   reuseJudgment(result, active, context) {
+    if (this.hasGlobalPass()) return;
     this.runtime.judgment = result;
     // Reusing a result must preserve enforcement on a later visit/new tab, not
     // silently turn cached entertainment into an allowed page.
     this.enqueue(async () => {
+      if (await this.currentPass(active.tabId, active.url)) return;
       if (!(await this.contextIsCurrent(context, active))) return;
       await this.applyJudgment(result, active, context, result.key, false);
       await this.saveRuntime();
@@ -908,6 +940,7 @@ export class FocusEngine {
     if (
       !active ||
       !context ||
+      this.hasGlobalPass() ||
       !this.config.aiEnabled ||
       !canAnalyze(active.url, this.config)
     )
@@ -1087,34 +1120,42 @@ export class FocusEngine {
   passBudget() {
     return describePassBudget(this.config, this.passBudgetRecord, this.now());
   }
+  async tabStillAt(snapshot) {
+    try {
+      const live = await this.api.tabs.get(snapshot.id);
+      return live.url === snapshot.url &&
+        (!live.pendingUrl || live.pendingUrl === snapshot.url);
+    } catch {
+      return false;
+    }
+  }
+  async restoreBlockedTabs(excludedTabId) {
+    if (!this.hasGlobalPass()) return;
+    const blockedURL = this.api.runtime.getURL("blocked.html");
+    const tabs = await this.api.tabs.query({});
+    for (const tab of tabs) {
+      if (tab.id === excludedTabId || tab.incognito || !tab.url?.startsWith(blockedURL + "#"))
+        continue;
+      const payload = blockedPayload(new URL(tab.url).hash);
+      let original = payload.url;
+      if (payload.ai) {
+        const key = "aiBlock:" + tab.id;
+        const row = (await this.api.storage.session.get(key))[key];
+        // Restoring an already-blocked page only needs its original URL;
+        // an old task's AI judgment must not keep it trapped during a pass.
+        original = row?.url;
+      }
+      if (!httpURL(original) || !this.hasGlobalPass()) continue;
+      if (!(await this.tabStillAt(tab))) continue;
+      try { await this.api.tabs.update(tab.id, { url: original }); }
+      catch { /* A tab may close while the pass is being granted. */ }
+    }
+  }
   async grantPass(tabId, original, focusPasses) {
     if (!this.config.temporaryPassEnabled) throw new Error("临时放行已关闭。");
-    const existing = focusPasses.find(
-      (p) => p.tabId === tabId && p.url === original && p.until > this.now()
-    );
-    const ruleId = 100000 + tabId;
-    // Fragments never reach the network; keep them in the lease and return URL.
-    const networkURL = new URL(original);
-    networkURL.hash = "";
-    const exact =
-      "^" + networkURL.href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
-    const supported = await this.api.declarativeNetRequest.isRegexSupported({
-      regex: exact,
-      isCaseSensitive: true,
-    });
-    if (!supported.isSupported)
-      throw new Error("网址太长，无法精确放行；请从检索页查找资料");
-    const rule = {
-      id: ruleId,
-      priority: 10,
-      action: { type: "allow" },
-      condition: {
-        tabIds: [tabId],
-        regexFilter: exact,
-        isUrlFilterCaseSensitive: true,
-        resourceTypes: ["main_frame"],
-      },
-    };
+    const existing = this.activePass(focusPasses);
+    const ruleId = GLOBAL_PASS_RULE_ID;
+    const rule = globalPassRule();
     if (existing) {
       // Restoring a lost native rule is safe: reuse the same bounded lease,
       // without charging again or extending its original deadline.
@@ -1122,6 +1163,7 @@ export class FocusEngine {
         removeRuleIds: [ruleId],
         addRules: [rule],
       });
+      this.globalPassUntil = existing.until;
       return { reused: true, until: existing.until };
     }
     const reservation = reservePass(
@@ -1135,8 +1177,8 @@ export class FocusEngine {
         r.id === ruleId &&
         focusPasses.some((p) => p.ruleId === ruleId && p.until > this.now())
     );
-    const lease = { tabId, ruleId, url: original, until: reservation.until };
-    const nextPasses = [...focusPasses.filter((p) => p.tabId !== tabId), lease];
+    const lease = { scope: "global", ruleId, until: reservation.until };
+    const nextPasses = [lease];
     // Reserve aggregate quota before installing an allow. The background queue
     // serializes all tabs, so a second grant observes this debit.
     try {
@@ -1236,6 +1278,7 @@ export class FocusEngine {
       }
       throw error;
     }
+    this.globalPassUntil = lease.until;
     return { reused: false, minutes: reservation.minutes, until: lease.until };
   }
   async snapshot() {
@@ -1495,14 +1538,11 @@ export class FocusEngine {
           : !blockedBy(original, this.config))
       )
         throw new Error("没有可放行的页面");
+      await this.expirePasses();
       const { focusPasses = [] } = await this.api.storage.session.get(
         "focusPasses"
       );
-      const existing =
-        this.config.temporaryPassEnabled &&
-        focusPasses.find(
-          (p) => p.tabId === tabId && p.url === original && p.until > this.now()
-        );
+      const existing = this.activePass(focusPasses);
       const passBudget = this.passBudget();
       if (type === "focus:blocked")
         return {
@@ -1520,8 +1560,21 @@ export class FocusEngine {
           until: existing ? existing.until : null,
         };
       const result = await this.grantPass(tabId, original, focusPasses);
+      this.cancelPending();
+      this.runtime.judgment = null;
+      await this.api.action.setBadgeText({ text: "" });
       await this.maintenance();
-      await this.api.tabs.update(tabId, { url: original });
+      await this.saveRuntime();
+      await this.restoreBlockedTabs(tabId);
+      try {
+        await this.api.tabs.update(tabId, { url: original });
+      } catch (error) {
+        // Closing the initiating tab during approval cannot cancel the global
+        // grant or prevent other blocked tabs from returning to their pages.
+        try { await this.api.tabs.get(tabId); }
+        catch { return { ok: true, ...result, passBudget: this.passBudget() }; }
+        throw error;
+      }
       return { ok: true, ...result, passBudget: this.passBudget() };
     }
     throw new Error("不支持的操作");

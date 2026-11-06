@@ -173,7 +173,7 @@ test('reusing a cached entertainment decision in another tab retains its origina
   assert.equal(await f.engine.aiBlock(2, original), null);
 });
 
-test('a newer nonblocking AI outcome supersedes old entertainment enforcement when a pass expires', async () => {
+test('manual AI checks pause during a global pass and can supersede the old outcome after expiry', async () => {
   for (const outcome of [
     { label: 'related', confidence: 0.95, reason: '工作资料', source: 'ai' },
     { label: 'uncertain', confidence: 0.95, reason: '用途不明', source: 'ai' },
@@ -190,12 +190,21 @@ test('a newer nonblocking AI outcome supersedes old entertainment enforcement wh
     f.advance(90000);
     await f.engine.dispatch({ type: 'focus:check' }, {});
     await f.flush();
-    assert.equal(calls, 2);
-    assert.equal(f.engine.runtime.judgment.label, outcome.label);
-    assert.equal(f.api.storage.session.data['aiBlock:1'], undefined);
+    assert.equal(calls, 1);
+    assert.equal(f.engine.runtime.judgment, null);
+    assert.ok(f.api.storage.session.data['aiBlock:1']);
     f.state.window.focused = false;
     f.advance(31000);
     await f.engine.reconcile();
+    assert.ok(f.state.tabs.get(1).url.endsWith('blocked.html#ai'));
+    f.state.window.focused = true;
+    f.state.tabs.get(1).url = original;
+    await f.engine.refreshCurrentPage();
+    f.engine.maybeAI(true);
+    await f.flush();
+    assert.equal(calls, 2);
+    assert.equal(f.engine.runtime.judgment.label, outcome.label);
+    assert.equal(f.api.storage.session.data['aiBlock:1'], undefined);
     assert.equal(f.state.tabs.get(1).url, original);
     assert.equal(f.state.sessionRules.length, 0);
   }

@@ -15,7 +15,8 @@ export const DEFAULTS = {
   temporaryPassEnabled: true,
   passDailyMinutes: 20,
   passCooldownMinutes: 10,
-  aiEnabled: true,
+  // Page data is sent only after the user explicitly enables AI analysis.
+  aiEnabled: false,
   autoClassify: true,
   aiHost: typeof FOCUSTAB_AI_HOST === 'string' ? FOCUSTAB_AI_HOST : 'http://127.0.0.1:11434',
   aiModel: 'qwen3:14b',

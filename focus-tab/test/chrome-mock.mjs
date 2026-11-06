@@ -80,9 +80,12 @@ export function chromeMock({
       onStateChanged: event(),
     },
     tabs: {
-      async query(filter) {
+      async query(filter = {}) {
         return [...state.tabs.values()]
-          .filter((tab) => tab.windowId === filter.windowId && (!filter.active || tab.active))
+          .filter((tab) =>
+            (filter.windowId === undefined || tab.windowId === filter.windowId) &&
+            (filter.active === undefined || tab.active === filter.active)
+          )
           .map(clone);
       },
       async get(id) {

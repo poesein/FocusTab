@@ -494,7 +494,7 @@ test('AI blocked-page correction submits feedback without silently granting a pa
       calls.some((call) => call.type === 'focus:pass'),
       false
     );
-    button(document, '仅此页放行 10 分钟').click();
+    button(document, '全部页面放行 10 分钟').click();
     await until(() => calls.some((call) => call.type === 'focus:pass'));
     assert.equal(calls.filter((call) => call.type === 'focus:pass').length, 1);
   } finally {
@@ -526,7 +526,7 @@ test('preview searches honor the saved task reuse setting and reject invalid tim
 test('automatic popup allows checking and correcting without a research task and exposes AI errors', async () => {
   const calls = [],
     state = {
-      config: { ...structuredClone(DEFAULTS), autoClassify: true },
+      config: { ...structuredClone(DEFAULTS), aiEnabled: true, autoClassify: true },
       session: null,
       current: { title: '单粒子追踪教程', url: 'https://www.bilibili.com/video/BVresearch' },
       judgment: null,
@@ -588,7 +588,7 @@ test('task-only mode requires a live task and excluded pages disable checking an
     { autoClassify: true, session: null, code: 'excluded', enabled: false },
   ]) {
     const state = {
-      config: { ...structuredClone(DEFAULTS), autoClassify: item.autoClassify },
+      config: { ...structuredClone(DEFAULTS), aiEnabled: true, autoClassify: item.autoClassify },
       session: item.session,
       current: { title: '网页', url: 'https://www.bilibili.com/video/BVresearch' },
       checking: false,
@@ -705,7 +705,7 @@ test('popup explains missing pages and exposes the installed version and actual 
 test('automatic AI blocks can be corrected without a task and do not silently pass the page', async () => {
   const calls = [],
     state = {
-      config: { ...structuredClone(DEFAULTS), autoClassify: true },
+      config: { ...structuredClone(DEFAULTS), aiEnabled: true, autoClassify: true },
       session: null,
       current: null,
       judgment: null,
@@ -1256,7 +1256,9 @@ test('the blocked page uses the final backend decision and actual granted minute
     await until(() =>
       document.querySelector('.pass-budget')?.textContent.includes('剩余 5 / 20 分钟')
     );
-    const pass = button(document, '仅此页放行 5 分钟');
+    const pass = button(document, '全部页面放行 5 分钟');
+    assert.match(document.querySelector('.blocked-page').textContent, /所有网站与标签页都暂停网址规则和 AI 拦截/);
+    assert.match(document.querySelector('.blocked-page').textContent, /关闭当前标签页不影响放行/);
     assert.equal(pass.disabled, true, 'budget availability cannot override blocked.canPass=false');
     pass.click();
     assert.equal(
@@ -1265,13 +1267,13 @@ test('the blocked page uses the final backend decision and actual granted minute
     );
     state.blockedResponse.canPass = true;
     timers.find((timer) => timer.delay === 2000).callback();
-    await until(() => !button(document, '仅此页放行 5 分钟').disabled);
-    button(document, '仅此页放行 5 分钟').click();
+    await until(() => !button(document, '全部页面放行 5 分钟').disabled);
+    button(document, '全部页面放行 5 分钟').click();
     await until(() => calls.some((call) => call.type === 'focus:pass'));
     assert.equal(calls.filter((call) => call.type === 'focus:pass').length, 1);
     assert.match(
       document.querySelector('.blocked-page').textContent,
-      /按获批时长扣减，提前关页不退回/
+      /按获批时长扣减，提前结束不退回/
     );
     assert.equal(
       calls.some((call) => call.type === 'focus:check'),
@@ -1325,7 +1327,7 @@ test('cooldown counts down locally and expiry only rechecks the backend before e
   try {
     const { document } = dom.window;
     await until(() => document.querySelector('.pass-countdown')?.textContent.includes('10 秒'));
-    assert.equal(button(document, '仅此页放行 10 分钟').disabled, true);
+    assert.equal(button(document, '全部页面放行 10 分钟').disabled, true);
     const applicationTime = document.querySelector('.pass-budget time');
     assert.equal(applicationTime?.dateTime, new Date(budget.nextAvailableAt).toISOString());
     const before = calls.length;
@@ -1339,7 +1341,7 @@ test('cooldown counts down locally and expiry only rechecks the backend before e
     await until(() => calls.length > before);
     assert.equal(calls.at(-1).type, 'focus:blocked');
     assert.equal(
-      button(document, '仅此页放行 10 分钟').disabled,
+      button(document, '全部页面放行 10 分钟').disabled,
       true,
       'zero alone is not authorization'
     );
@@ -1347,7 +1349,7 @@ test('cooldown counts down locally and expiry only rechecks the backend before e
     budget.nextAvailableAt = null;
     budget.reason = '';
     timers.find((timer) => timer.delay === 2000).callback();
-    await until(() => !button(document, '仅此页放行 10 分钟').disabled);
+    await until(() => !button(document, '全部页面放行 10 分钟').disabled);
     assert.equal(document.querySelector('.pass-budget time'), null);
     assert.equal(
       calls.some((call) => call.type === 'focus:check' || call.type === 'focus:pass'),
@@ -1398,10 +1400,10 @@ test('an existing backend-approved pass can be reused without promising new minu
   });
   try {
     const { document } = dom.window;
-    await until(() => !!button(document, '返回已放行页面'));
-    assert.equal(button(document, '返回已放行页面').disabled, false);
+    await until(() => !!button(document, '继续浏览（全局放行中）'));
+    assert.equal(button(document, '继续浏览（全局放行中）').disabled, false);
     assert.match(document.querySelector('.pass-budget').textContent, /不会重新扣减额度或延长/);
-    assert.equal(button(document, '仅此页放行 10 分钟'), undefined);
+    assert.equal(button(document, '全部页面放行 10 分钟'), undefined);
   } finally {
     dom.window.disposeUI();
     dom.window.close();
@@ -1419,6 +1421,9 @@ test('pass limit settings support zero and disabling greys all timing controls w
     assert.equal(daily.max, '180');
     assert.equal(cooldown.min, '0');
     assert.equal(cooldown.max, '120');
+    const duration = field(window.document, '所有页面临时放行（分钟）');
+    assert.match(duration.closest('label').textContent, /所有网站与标签页共享这段放行时间/);
+    assert.match(duration.closest('label').textContent, /重复点击不延时、不重复扣减/);
     input(window, daily, '0');
     input(window, cooldown, '0');
     await until(() => !!button(window.document, '保存设置'));
@@ -1433,7 +1438,7 @@ test('pass limit settings support zero and disabling greys all timing controls w
     checkbox.dispatchEvent(new window.Event('change', { bubbles: true }));
     await until(() => daily.disabled);
     assert.equal(cooldown.disabled, true);
-    assert.equal(field(window.document, '被拦截页面临时放行（分钟）').disabled, true);
+    assert.equal(field(window.document, '所有页面临时放行（分钟）').disabled, true);
     button(window.document, '保存设置').click();
     await until(() => button(window.document, '已保存')?.disabled);
     const saved = JSON.parse(window.localStorage.getItem('focus-preview-config'));
@@ -1550,8 +1555,8 @@ test('a complete budget without optional display fields remains compatible', asy
   try {
     await until(
       () =>
-        button(dom.window.document, '仅此页放行 10 分钟') &&
-        !button(dom.window.document, '仅此页放行 10 分钟').disabled
+        button(dom.window.document, '全部页面放行 10 分钟') &&
+        !button(dom.window.document, '全部页面放行 10 分钟').disabled
     );
     assert.match(dom.window.document.querySelector('.pass-budget').textContent, /不设每日累计上限/);
   } finally {
@@ -1598,11 +1603,11 @@ test('zero-cooldown existing passes remain reusable even while the budget could 
   });
   try {
     const { document } = dom.window;
-    await until(() => !!button(document, '返回已放行页面'));
-    assert.equal(button(document, '返回已放行页面').disabled, false);
+    await until(() => !!button(document, '继续浏览（全局放行中）'));
+    assert.equal(button(document, '继续浏览（全局放行中）').disabled, false);
     assert.match(document.querySelector('.pass-budget').textContent, /不会重新扣减额度或延长/);
-    assert.equal(button(document, '仅此页放行 10 分钟'), undefined);
-    button(document, '返回已放行页面').click();
+    assert.equal(button(document, '全部页面放行 10 分钟'), undefined);
+    button(document, '继续浏览（全局放行中）').click();
     await until(() => calls.some((call) => call.type === 'focus:pass'));
     assert.equal(calls.filter((call) => call.type === 'focus:pass').length, 1);
   } finally {
@@ -1659,7 +1664,7 @@ test('zero approved minutes need both a future existing lease and final backend 
       await until(() => document.querySelector('.blocked-url'));
       const pass = [...document.querySelectorAll('.blocked-actions button')][0];
       assert.equal(pass.disabled, true, JSON.stringify(item));
-      assert.equal(button(document, '返回已放行页面'), undefined);
+      assert.equal(button(document, '继续浏览（全局放行中）'), undefined);
       pass.click();
       assert.equal(
         calls.some((call) => call.type === 'focus:pass'),
@@ -1711,8 +1716,8 @@ test('an already available pass does not repeatedly refresh as its immediate nex
   try {
     await until(
       () =>
-        button(dom.window.document, '仅此页放行 10 分钟') &&
-        !button(dom.window.document, '仅此页放行 10 分钟').disabled
+        button(dom.window.document, '全部页面放行 10 分钟') &&
+        !button(dom.window.document, '全部页面放行 10 分钟').disabled
     );
     const before = calls.length;
     for (let step = 0; step < 3; step++) {
@@ -1776,9 +1781,9 @@ test('an immediately available pass never flashes a future application time betw
   });
   try {
     const { document } = dom.window;
-    await until(() => !button(document, '仅此页放行 10 分钟')?.disabled);
+    await until(() => !button(document, '全部页面放行 10 分钟')?.disabled);
     const assertAvailable = () => {
-      assert.equal(button(document, '仅此页放行 10 分钟').disabled, false);
+      assert.equal(button(document, '全部页面放行 10 分钟').disabled, false);
       assert.match(document.querySelector('.pass-budget').textContent, /本次可放行 10 分钟/);
       assert.equal(document.querySelector('.pass-budget time'), null);
       assert.doesNotMatch(document.querySelector('.pass-budget').textContent, /下次可申请/);

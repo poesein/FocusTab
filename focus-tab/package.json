@@ -1,13 +1,15 @@
 {
   "name": "focus-tab",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "license": "MPL-2.0",
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
-    "preview": "node scripts/preview.mjs"
+    "preview": "node scripts/preview.mjs",
+    "build:store": "node scripts/package-store.mjs",
+    "verify:store": "node scripts/verify-store.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
