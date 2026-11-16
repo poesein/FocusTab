@@ -51,12 +51,16 @@ export const DEFAULTS = {
   ],
 };
 
+export const PASS_LIMIT_RANGES = {
+  passDailyMinutes: [1, 60],
+  passCooldownMinutes: [5, 120],
+};
+
 const RANGES = {
   sessionMinutes: [5, 120],
   extendMinutes: [5, 60],
   allowMinutes: [1, 30],
-  passDailyMinutes: [0, 180],
-  passCooldownMinutes: [0, 120],
+  ...PASS_LIMIT_RANGES,
   dwellSeconds: [10, 180],
   intervalSeconds: [30, 900],
   requestsPerHour: [1, 60],
@@ -203,9 +207,25 @@ export function validatePatch(patch) {
   return out;
 }
 
+export function migratePassSettings(saved) {
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return saved;
+  const migrated = { ...saved };
+  const [, dailyMax] = PASS_LIMIT_RANGES.passDailyMinutes;
+  const [cooldownMin] = PASS_LIMIT_RANGES.passCooldownMinutes;
+  const { passDailyMinutes: daily, passCooldownMinutes: cooldown } = saved;
+  // Through 0.1.8, zero meant unlimited daily quota or no cooldown.
+  if (Number.isInteger(daily) && (daily === 0 || (daily > dailyMax && daily <= 180))) {
+    migrated.passDailyMinutes = dailyMax;
+  }
+  if (Number.isInteger(cooldown) && cooldown >= 0 && cooldown < cooldownMin) {
+    migrated.passCooldownMinutes = cooldownMin;
+  }
+  return migrated;
+}
+
 export function loadConfig(saved) {
   const cfg = structuredClone(DEFAULTS);
-  for (const [key, value] of Object.entries(saved || {})) {
+  for (const [key, value] of Object.entries(migratePassSettings(saved) || {})) {
     try {
       Object.assign(cfg, validatePatch({ [key]: value }));
     } catch {

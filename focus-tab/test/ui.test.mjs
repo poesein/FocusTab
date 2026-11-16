@@ -339,7 +339,7 @@ test('external config refresh updates untouched fields and arrays but preserves 
   }
 });
 
-test('settings import locks while reading and saves intentional empty arrays', async () => {
+test('settings import locks while reading and adjusts legacy pass limits', async () => {
   let finishRead;
   const dom = await mount({ hash: '#settings/privacy' });
   try {
@@ -368,7 +368,7 @@ test('settings import locks while reading and saves intentional empty arrays', a
       JSON.stringify({
         format: 'FocusTab',
         version: 1,
-        config: { title: '导入的标题', shortcuts: [] },
+        config: { title: '导入的标题', shortcuts: [], passDailyMinutes: 180, passCooldownMinutes: 0 },
       })
     );
     await until(
@@ -379,6 +379,8 @@ test('settings import locks while reading and saves intentional empty arrays', a
     const saved = JSON.parse(window.localStorage.getItem('focus-preview-config'));
     assert.equal(saved.title, '导入的标题');
     assert.deepEqual(saved.shortcuts, []);
+    assert.equal(saved.passDailyMinutes, 60);
+    assert.equal(saved.passCooldownMinutes, 5);
   } finally {
     dom.window.disposeUI();
     dom.window.close();
@@ -1410,22 +1412,26 @@ test('an existing backend-approved pass can be reused without promising new minu
   }
 });
 
-test('pass limit settings support zero and disabling greys all timing controls without discarding values', async () => {
+test('pass settings enforce range boundaries and disabling retains the saved values', async () => {
   const dom = await mount({ hash: '#settings/blocking' });
   try {
     const { window } = dom;
     await until(() => window.document.querySelector('dialog')?.open);
     const daily = field(window.document, '每日累计放行上限（分钟）'),
       cooldown = field(window.document, '再次放行冷却（分钟）');
-    assert.equal(daily.min, '0');
-    assert.equal(daily.max, '180');
-    assert.equal(cooldown.min, '0');
+    assert.equal(daily.min, '1');
+    assert.equal(daily.max, '60');
+    assert.equal(cooldown.min, '5');
     assert.equal(cooldown.max, '120');
     const duration = field(window.document, '所有页面临时放行（分钟）');
     assert.match(duration.closest('label').textContent, /所有网站与标签页共享这段放行时间/);
     assert.match(duration.closest('label').textContent, /重复点击不延时、不重复扣减/);
-    input(window, daily, '0');
-    input(window, cooldown, '0');
+    input(window, daily, '61');
+    input(window, cooldown, '4');
+    assert.equal(daily.validity.rangeOverflow, true);
+    assert.equal(cooldown.validity.rangeUnderflow, true);
+    input(window, daily, '60');
+    input(window, cooldown, '5');
     await until(() => !!button(window.document, '保存设置'));
     button(window.document, '保存设置').click();
     await until(() => button(window.document, '已保存')?.disabled);
@@ -1443,8 +1449,8 @@ test('pass limit settings support zero and disabling greys all timing controls w
     await until(() => button(window.document, '已保存')?.disabled);
     const saved = JSON.parse(window.localStorage.getItem('focus-preview-config'));
     assert.equal(saved.temporaryPassEnabled, false);
-    assert.equal(saved.passDailyMinutes, 0);
-    assert.equal(saved.passCooldownMinutes, 0);
+    assert.equal(saved.passDailyMinutes, 60);
+    assert.equal(saved.passCooldownMinutes, 5);
     [...window.document.querySelectorAll('.settings-sidebar nav button')]
       .find((el) => el.textContent.endsWith('内容判断'))
       .click();
@@ -1474,6 +1480,8 @@ test('canPass cannot enable a pass with a missing or malformed per-page budget, 
     { ...valid, grantMinutes: -1 },
     { ...valid, remainingMinutes: '20' },
     { ...valid, usedMinutes: 20 },
+    { ...valid, dailyLimitMinutes: 61, remainingMinutes: 61 },
+    { ...valid, cooldownMinutes: 4 },
     { ...valid, canGrant: 'true' },
     { ...valid, nextAvailableAt: 1e100 },
   ]) {
@@ -1522,10 +1530,10 @@ test('canPass cannot enable a pass with a missing or malformed per-page budget, 
 test('a complete budget without optional display fields remains compatible', async () => {
   const budget = {
     enabled: true,
-    dailyLimitMinutes: 0,
+    dailyLimitMinutes: 60,
     usedMinutes: 35,
-    remainingMinutes: null,
-    cooldownMinutes: 0,
+    remainingMinutes: 25,
+    cooldownMinutes: 5,
     cooldownUntil: 0,
     canGrant: true,
     grantMinutes: 10,
@@ -1558,28 +1566,29 @@ test('a complete budget without optional display fields remains compatible', asy
         button(dom.window.document, '全部页面放行 10 分钟') &&
         !button(dom.window.document, '全部页面放行 10 分钟').disabled
     );
-    assert.match(dom.window.document.querySelector('.pass-budget').textContent, /不设每日累计上限/);
+    assert.match(dom.window.document.querySelector('.pass-budget').textContent, /剩余 25 \/ 60 分钟/);
   } finally {
     dom.window.disposeUI();
     dom.window.close();
   }
 });
 
-test('zero-cooldown existing passes remain reusable even while the budget could grant new minutes', async () => {
+test('an active global pass remains reusable during the cooldown window without renewing it', async () => {
+  const untilTime = Date.now() + 300000;
   const calls = [],
     budget = {
       enabled: true,
       dailyLimitMinutes: 20,
       usedMinutes: 5,
       remainingMinutes: 15,
-      cooldownMinutes: 0,
-      cooldownUntil: 0,
-      canGrant: true,
+      cooldownMinutes: 5,
+      cooldownUntil: untilTime + 300000,
+      canGrant: false,
       grantMinutes: 10,
-      nextAvailableAt: Date.now(),
+      nextAvailableAt: untilTime + 300000,
     };
   const state = {
-    config: { ...structuredClone(DEFAULTS), passCooldownMinutes: 0 },
+    config: { ...structuredClone(DEFAULTS), passCooldownMinutes: 5 },
     session: null,
     current: null,
     judgment: null,
@@ -1591,7 +1600,7 @@ test('zero-cooldown existing passes remain reusable even while the budget could 
       reason: '推荐入口',
       minutes: 0,
       canPass: true,
-      until: Date.now() + 300000,
+      until: untilTime,
       passBudget: budget,
     },
   };
@@ -1631,7 +1640,7 @@ test('zero approved minutes need both a future existing lease and final backend 
         dailyLimitMinutes: 20,
         usedMinutes: 5,
         remainingMinutes: 15,
-        cooldownMinutes: 0,
+        cooldownMinutes: 5,
         cooldownUntil: 0,
         canGrant: item.canGrant,
         grantMinutes: 10,

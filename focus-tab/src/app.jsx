@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import Sortable from 'sortablejs/modular/sortable.core.esm.js';
 import { request, isExtension, openSettingsPage, reportPopupFocus } from './bridge.mjs';
 import { BUILTINS } from './rules.mjs';
-import { PRESETS, validatePatch } from './config.mjs';
+import { PASS_LIMIT_RANGES, PRESETS, migratePassSettings, validatePatch } from './config.mjs';
 import { blockedPayload } from './blocked-location.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -221,24 +221,20 @@ function validPassBudget(budget) {
   if (
     typeof budget.enabled !== 'boolean' ||
     typeof budget.canGrant !== 'boolean' ||
-    !integer(budget.dailyLimitMinutes, 0, 180) ||
+    !integer(budget.dailyLimitMinutes, ...PASS_LIMIT_RANGES.passDailyMinutes) ||
     !integer(budget.usedMinutes, 0) ||
-    !integer(budget.cooldownMinutes, 0, 120) ||
+    !integer(budget.cooldownMinutes, ...PASS_LIMIT_RANGES.passCooldownMinutes) ||
     !timestamp(budget.cooldownUntil) ||
     !integer(budget.grantMinutes, 0, 30)
   )
     return false;
-  if (
-    budget.dailyLimitMinutes === 0
-      ? budget.remainingMinutes !== null
-      : budget.remainingMinutes !== Math.max(0, budget.dailyLimitMinutes - budget.usedMinutes)
-  )
+  if (budget.remainingMinutes !== Math.max(0, budget.dailyLimitMinutes - budget.usedMinutes))
     return false;
   if (
     budget.canGrant &&
     (!budget.enabled ||
       budget.grantMinutes < 1 ||
-      (budget.remainingMinutes !== null && budget.grantMinutes > budget.remainingMinutes))
+      budget.grantMinutes > budget.remainingMinutes)
   )
     return false;
   // Older complete budgets may omit display-only scheduling and reason fields.
@@ -260,9 +256,7 @@ function PassBudgetInfo({ budget, now, reused }) {
   return (
     <section class="pass-budget fine" aria-label="临时放行额度">
       <p>
-        {budget.dailyLimitMinutes === 0
-          ? `今日已获批 ${budget.usedMinutes} 分钟 · 不设每日累计上限`
-          : `今日已获批 ${budget.usedMinutes} 分钟 · 剩余 ${budget.remainingMinutes} / ${budget.dailyLimitMinutes} 分钟`}
+        今日已获批 {budget.usedMinutes} 分钟 · 剩余 {budget.remainingMinutes} / {budget.dailyLimitMinutes} 分钟
       </p>
       {cooldown > 0 && (
         <p class="pass-countdown" role="timer" aria-live="off">
@@ -1029,9 +1023,14 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
       }
       if (!parsed || parsed.format !== 'FocusTab' || parsed.version !== 1)
         throw new Error('请选择 FocusTab 导出的设置文件');
-      const checked = validatePatch(parsed.config);
+      const checked = validatePatch(migratePassSettings(parsed.config));
+      const adjusted =
+        checked.passDailyMinutes !== parsed.config.passDailyMinutes ||
+        checked.passCooldownMinutes !== parsed.config.passCooldownMinutes;
       setDraft((current) => ({ ...current, ...checked }));
-      setStatus('已载入设置，请检查后保存');
+      setStatus(
+        adjusted ? '已载入设置，放行额度或冷却已按范围调整，请检查后保存' : '已载入设置，请检查后保存'
+      );
       setError('');
     } catch (e) {
       setError(e.message);
@@ -1387,17 +1386,15 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                       {numeric(
                         'passDailyMinutes',
                         '每日累计放行上限（分钟）',
-                        0,
-                        180,
-                        '0 表示不限。按获批时长扣减，提前关页不退回；所有网站和标签页共享。',
+                        ...PASS_LIMIT_RANGES.passDailyMinutes,
+                        `可设 ${PASS_LIMIT_RANGES.passDailyMinutes.join('–')} 分钟，所有网站和标签页共享。按获批时长扣减，提前关页不退回。`,
                         draft.temporaryPassEnabled === false
                       )}
                       {numeric(
                         'passCooldownMinutes',
                         '再次放行冷却（分钟）',
-                        0,
-                        120,
-                        '0 表示关闭。当前放行结束后，再等待此时长才能申请下一次；跨网站共享。',
+                        ...PASS_LIMIT_RANGES.passCooldownMinutes,
+                        `可设 ${PASS_LIMIT_RANGES.passCooldownMinutes.join('–')} 分钟。放行结束后开始计时，所有网站和标签页共享冷却。`,
                         draft.temporaryPassEnabled === false
                       )}
                     </div>

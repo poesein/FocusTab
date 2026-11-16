@@ -27,18 +27,10 @@ export function normalizePassBudget(saved, now = Date.now()) {
 export function describePassBudget(config, saved, now = Date.now()) {
   const record = normalizePassBudget(saved, now);
   const enabled = config.temporaryPassEnabled;
-  const dailyLimitMinutes = config.passDailyMinutes;
-  const remainingMinutes =
-    dailyLimitMinutes === 0
-      ? null
-      : Math.max(0, dailyLimitMinutes - record.usedMinutes);
-  const cooldownUntil =
-    record.lastPassEnds && config.passCooldownMinutes > 0
-      ? record.lastPassEnds + config.passCooldownMinutes * 60000
-      : 0;
-  const grantMinutes = enabled
-    ? Math.min(config.allowMinutes, remainingMinutes ?? Infinity)
-    : 0;
+  const { passDailyMinutes: dailyLimitMinutes, passCooldownMinutes: cooldownMinutes } = config;
+  const remainingMinutes = Math.max(0, dailyLimitMinutes - record.usedMinutes);
+  const cooldownUntil = record.lastPassEnds ? record.lastPassEnds + cooldownMinutes * 60000 : 0;
+  const grantMinutes = enabled ? Math.min(config.allowMinutes, remainingMinutes) : 0;
   const canGrant = enabled && grantMinutes > 0 && cooldownUntil <= now;
   const date = new Date(now);
   const midnight = new Date(
@@ -66,7 +58,7 @@ export function describePassBudget(config, saved, now = Date.now()) {
     dailyLimitMinutes,
     usedMinutes: record.usedMinutes,
     remainingMinutes,
-    cooldownMinutes: config.passCooldownMinutes,
+    cooldownMinutes,
     cooldownUntil,
     waitSeconds:
       nextAvailableAt === null

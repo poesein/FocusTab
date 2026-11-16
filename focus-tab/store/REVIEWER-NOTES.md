@@ -1,10 +1,10 @@
-# Reviewer Notes — FocusTab 0.1.8
+# Reviewer Notes — FocusTab 0.1.9
 
 ## Purpose and installation behavior
 
 FocusTab is a focus-oriented new-tab extension with URL-rule blocking, task reminders, and optional local AI page classification. Installing it replaces the browser new-tab page. This replacement is an intentional, disclosed core feature. No separate desktop tracker is required. There is no payment, extension account, advertising, or developer analytics.
 
-This store submission is prepared from the 0.1.7 global temporary-pass behavior, with a fresh-install AI opt-in default and clearer transfer disclosures. Existing explicit preferences are preserved. Website blocking and reminders work without an AI server.
+Version 0.1.9 limits the shared daily temporary-pass budget to 60 minutes and requires at least 5 minutes of cooldown after a pass ends. The update adjusts legacy values outside these limits and retains the recorded usage. Website blocking and reminders work without an AI server.
 
 ## Basic review without an AI service
 

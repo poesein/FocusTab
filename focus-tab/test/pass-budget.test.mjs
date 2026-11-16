@@ -26,23 +26,25 @@ const addTab = (f, id, target = url) =>
     title: '资讯',
   });
 
-test('legacy configurations acquire bounded pass defaults and explicit writes validate all new options', () => {
+test('pass settings retain defaults and accept only values within the enforced ranges on save', () => {
   assert.equal(loadConfig({ allowMinutes: 8 }).temporaryPassEnabled, true);
   assert.equal(loadConfig().passDailyMinutes, 20);
   assert.equal(loadConfig().passCooldownMinutes, 10);
   assert.deepEqual(
     validatePatch({
       temporaryPassEnabled: false,
-      passDailyMinutes: 0,
-      passCooldownMinutes: 0,
+      passDailyMinutes: 60,
+      passCooldownMinutes: 5,
     }),
-    { temporaryPassEnabled: false, passDailyMinutes: 0, passCooldownMinutes: 0 }
+    { temporaryPassEnabled: false, passDailyMinutes: 60, passCooldownMinutes: 5 }
   );
   for (const patch of [
     { temporaryPassEnabled: 'false' },
-    { passDailyMinutes: -1 },
-    { passDailyMinutes: 181 },
+    { passDailyMinutes: 0 },
+    { passDailyMinutes: 61 },
     { passDailyMinutes: 1.5 },
+    { passCooldownMinutes: 0 },
+    { passCooldownMinutes: 4 },
     { passCooldownMinutes: 121 },
     { passCooldownMinutes: null },
   ])
@@ -141,30 +143,45 @@ test('all sites and tabs share active-pass and post-expiry cooldown across close
   assert.equal(getBudget(f).usedMinutes, 2);
 });
 
-test('zero cooldown and unlimited daily quota still reuse the active global pass, then allow a new grant at expiry', async () => {
-  const f = await fixture();
-  f.engine.config.passDailyMinutes = 0;
-  f.engine.config.passCooldownMinutes = 0;
-  const first = await f.engine.dispatch(message(), sender());
-  f.engine.config.allowMinutes = 1;
-  addTab(f, 2, otherURL);
-  const second = await f.engine.dispatch(message('pass', otherURL), sender(2));
-  assert.equal(second.reused, true);
-  assert.equal(second.until, first.until);
-  assert.equal(second.passBudget.cooldownUntil, 0);
-  assert.equal(second.passBudget.remainingMinutes, null);
-  assert.equal(getBudget(f).lastPassEnds, first.until);
-  assert.equal(getBudget(f).usedMinutes, 10);
-  assert.equal(f.state.sessionRules.length, 1);
-  f.advance(10 * 60000 + 1);
-  const third = await f.engine.dispatch(message('pass', otherURL), sender(2));
-  assert.equal(third.reused, false);
-  assert.equal(third.minutes, 1);
-  assert.equal(getBudget(f).usedMinutes, 11);
-  assert.equal(getBudget(f).lastPassEnds, third.until);
-  assert.equal(f.state.sessionRules.length, 1);
-  f.engine.config.passCooldownMinutes = 10;
-  assert.equal(f.engine.passBudget().cooldownUntil, third.until + 10 * 60000);
+test('upgrading unlimited passes preserves usage and enforces the cap and cooldown on real grants', async () => {
+  let now = new Date(2026, 10, 17, 12).getTime();
+  const previous = {
+    ...normalizePassBudget(null, now),
+    usedMinutes: 55,
+    lastPassEnds: now - 60000,
+  };
+  const { api } = chromeMock({
+    local: {
+      focusConfig: { passDailyMinutes: 0, passCooldownMinutes: 0 },
+      focusPassBudget: previous,
+    },
+  });
+  const engine = new FocusEngine(api, (work) => work(), () => now);
+  await engine.init();
+  const blocked = await engine.dispatch(message('blocked'), sender());
+  assert.equal(blocked.passBudget.dailyLimitMinutes, 60);
+  assert.equal(blocked.passBudget.remainingMinutes, 5);
+  assert.equal(blocked.passBudget.cooldownUntil, previous.lastPassEnds + 5 * 60000);
+  assert.equal(blocked.canPass, false);
+  await assert.rejects(
+    engine.dispatch({ type: 'focus:config', payload: { passDailyMinutes: 61 } }, sender()),
+    /passDailyMinutes/
+  );
+  await assert.rejects(
+    engine.dispatch({ type: 'focus:config', payload: { passCooldownMinutes: 4 } }, sender()),
+    /passCooldownMinutes/
+  );
+
+  now = blocked.passBudget.cooldownUntil - 1;
+  await assert.rejects(engine.dispatch(message(), sender()), /冷却/);
+  now++;
+  const grant = await engine.dispatch(message(), sender());
+  assert.equal(grant.minutes, 5);
+  assert.equal(api.storage.local.data.focusPassBudget.usedMinutes, 60);
+
+  now = grant.until + 5 * 60000;
+  await assert.rejects(engine.dispatch(message(), sender()), /额度已用完/);
+  assert.equal(api.storage.local.data.focusPassBudget.usedMinutes, 60);
 });
 
 test('disabling passes removes registered and orphan allows and reblocks already-open background pages without refund', async () => {
@@ -336,7 +353,7 @@ test('background enqueue reuses simultaneous cross-tab requests without double c
         aiEnabled: false,
         allowMinutes: 10,
         passDailyMinutes: 10,
-        passCooldownMinutes: 0,
+        passCooldownMinutes: 5,
       },
     },
   });
