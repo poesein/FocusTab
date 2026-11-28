@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeIcon } from './icons.mjs';
 import { createHash, createPublicKey } from 'node:crypto';
+import { STRICT_SITES, strictRules } from '../src/strict-sites.mjs';
 import { validateEndpoint } from '../src/config.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -23,6 +24,25 @@ await cp(path.join(root, 'static'), out, { recursive: true });
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8'));
 manifest.version = pkg.version;
+manifest.declarative_net_request = { rule_resources: [
+  { id: 'strict_sites', enabled: true, path: 'strict-rules.json' },
+] };
+manifest.content_scripts = [{
+  matches: [...new Set(STRICT_SITES.map(([domain]) => '*://*.' + domain + '/*'))],
+  js: ['strict-guard.js'], run_at: 'document_start',
+}];
+const navigationFloor = strictRules(null).map(rule => ({ ...rule, priority: 3 }));
+const embeds = navigationFloor.map(rule => ({
+  id: rule.id + 1000, priority: 40, action: { type: 'block' },
+  condition: { ...rule.condition, domainType: 'thirdParty', resourceTypes: ['sub_frame'] },
+}));
+const externalMedia = { id: 63000, priority: 40, action: { type: 'block' },
+  condition: { requestDomains: ['bilivideo.com', 'bilivideo.cn'],
+    excludedInitiatorDomains: ['bilibili.com', 'bilibili.tv', 'bilivideo.com', 'bilivideo.cn'],
+    resourceTypes: ['media'] },
+};
+await writeFile(path.join(out, 'strict-rules.json'),
+  JSON.stringify([...navigationFloor, ...embeds, externalMedia], null, 2) + '\n');
 const publicDER = Buffer.from(manifest.key, 'base64');
 createPublicKey({ key: publicDER, format: 'der', type: 'spki' });
 const extensionId = [...createHash('sha256').update(publicDER).digest().subarray(0, 16)]
@@ -52,6 +72,7 @@ for (const [entry, output, format] of [
   ['src/app.jsx', 'app.js', 'esm'],
   ['src/background.mjs', 'background.js', 'esm'],
   ['src/extractor.mjs', 'extractor.js', 'iife'],
+  ['src/strict-guard.mjs', 'strict-guard.js', 'iife'],
 ]) {
   results.push(
     await build({

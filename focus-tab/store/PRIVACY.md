@@ -1,8 +1,8 @@
 # FocusTab · 专注 隐私政策 / Privacy Policy
 
-适用版本 / Applies to: 0.1.8 and later versions with the same data practices
+适用版本 / Applies to: 0.1.10
 
-最后更新 / Last updated: 2026-11-07
+最后更新 / Last updated: 2026-11-28
 
 项目 / Project: [poesein/FocusTab](https://github.com/poesein/FocusTab)
 
@@ -21,8 +21,10 @@ FocusTab 提供专注新标签页、研究任务计时、网址规则拦截，�
 - **页面与浏览活动信息**：为了显示当前页面、判断是否符合分析条件并执行规则，扩展会读取当前或最近普通浏览器标签页的标题、网址及页面导航状态。临时放行到期时，也会检查普通网页标签页以恢复规则。扩展不调用浏览器历史记录接口，也不建立连续的全量浏览历史日志。
 - **网站内容**：启用 AI 后，扩展按所选模式使用页面标题、清洗后的网址及可选文字摘录。正文模式的默认摘录上限为 1,800 字符，可设置为 300–4,000 字符。视频页通常只取文字标题、简介和标签，不读取视频画面或音轨。
 - **任务与设置**：你填写的研究目标、计时、外观、快捷入口、检测网站、拦截规则和 AI 连接设置。
-- **明确提交的反馈**：你提交的相关、偏离或不确定判断，以及是否记住。用于匹配反馈的本地记录可包含任务文字、清洗网址、页面标题及原网址的摘要哈希。摘要哈希不是加密或匿名化。
+- **明确提交的反馈**：你主动提交的分心标记，以及是否在以后沿用。升级时，原先用于放行或跳过判断的反馈会被排除。用于匹配反馈的本地记录可包含任务文字、清洗网址、页面标题及原网址的摘要哈希。摘要哈希不是加密或匿名化。
 - **运行与额度信息**：请求时间和限额、临时判断缓存、错误提示、当前放行截止时间，以及每日已批准分钟数。每日累计额度记录不含网址历史。
+
+- **资讯文章来源**。当你从已知资讯入口打开外站链接时，扩展在本机识别其目标。为使同一篇文章在新标签页也受共享额度约束，本地保存协议、域名、端口（如有）和路径，省略查询参数及片段。浏览器会话内使用临时标签页编号识别跳转关系。
 
 ### 可选 AI 发送的数据及接收者
 
@@ -30,11 +32,14 @@ FocusTab 提供专注新标签页、研究任务计时、网址规则拦截，�
 
 扩展会从发送的网址去掉账号部分、一般查询参数及片段；区分 YouTube 视频所需的视频 ID 或 B 站分 P 参数可能保留。已知搜索结果、账号、私信、支付等页面路径会被排除。文字提取会移除表单、可编辑内容和部分隐藏元素，并遮盖摘录中的邮箱。**这些措施不是完整匿名化或私人内容识别保证；标题、网址路径、任务及正文仍可能含个人或敏感信息。请勿将不愿发送给该服务的网站加入检测名单。**
 
+申请受限站点放行和维持较长放行时，扩展还会向所选模型发送固定的示例标题，核验模型能否生成有效响应。核验使用现有请求限额，输入中没有实际页面、文章路径、正文和研究目标。模型停用或核验失败时，受限站点保持拦截。
+
 开发者不接收上述 AI 请求或反馈。你配置的 Ollama 服务及其管理者可能独立记录请求；其访问权限、日志与保留方式由该服务管理。局域网 HTTP 连接不提供传输加密，可用时应选择可信网络和 HTTPS。
 
 ### 本地存储与保留
 
 - 浏览器本地存储保存设置、当前研究任务、明确提交的反馈，以及每日放行聚合额度和最后截止时间。设置会保留到你修改、删除或卸载扩展；结束当前研究任务会删除相应任务记录。
+- 资讯文章地址按本机自然日管理。跨日后在下一次扩展启动或定时检查时，仅保留当时仍有普通标签页或拦截页对应的文章。仅因来源关联而记录的文章地址不发送给开发者或 AI。
 - 反馈最多保留最近 200 条。默认 90 天、可设置 1–365 天的期限控制记录是否继续用于判断。过期记录先从可用反馈中排除；实际本地存储清理在后续反馈保存或主动清除时完成，因此期限不是按时物理删除的承诺。撤销反馈会令其不再生效；“清除全部反馈”会删除持久反馈记录。
 - 浏览器会话存储保存当前页面状态、最多 50 条临时判断缓存、请求预算、临时放行等运行信息。缓存可包含页面标题、网址、判断理由与时间，不保存完整正文摘录。其生命周期由浏览器管理，浏览器关闭后通常清除；后台工作进程休眠不等于清除。
 - 不使用浏览器云同步存储。导出设置只包含配置，不包含研究目标、正文或反馈；导出文件可能包含你配置的内网 AI 地址，请自行保管。卸载或清除浏览器扩展数据可能删除本地信息；浏览器同步、备份或管理员系统的处理由相应服务负责。
@@ -68,8 +73,10 @@ AI classification is off by default on a fresh store installation. You can confi
 - **Page and browsing-activity information:** The extension reads the title, URL, and navigation state of the current or most recent ordinary browser tab to display the current page, determine eligibility, and apply rules. At temporary-pass expiry it also checks ordinary web tabs to restore blocking. It does not call the browser-history API or create a continuous, comprehensive browsing-history log.
 - **Website content:** When AI is enabled, classification uses the page title, sanitized URL, and an optional text excerpt. The default excerpt limit is 1,800 characters and can be set to 300–4,000. Video pages normally use text titles, descriptions, and tags, without processing video frames or audio.
 - **Tasks and preferences:** Research goals you enter, timers, appearance, shortcuts, selected websites, blocking rules, and AI connection settings.
-- **Explicit feedback:** Labels you submit and whether to remember them. Local matching records can contain task text, a sanitized URL, a page title, and a digest of the original URL. A digest is not encryption or anonymization.
+- **Explicit feedback:** Distraction labels you submit and whether to remember them. Earlier feedback that allowed a page or skipped judgment is excluded on upgrade. Local matching records can contain task text, a sanitized URL, a page title, and a digest of the original URL. A digest is not encryption or anonymization.
 - **Runtime and quota information:** Request timestamps and limits, temporary decision caches, errors, temporary-pass expiry, and daily approved minutes. Daily aggregate quota records do not contain URL history.
+
+- **News article destinations.** When you follow an outbound link from a listed news entry, FocusTab identifies the destination locally. It stores the scheme, host, port if present, and path to recognize the same article across tabs. Query strings and fragments are discarded. Temporary tab identifiers associate navigations within the browser session.
 
 ### Optional AI transfers and recipients
 
@@ -77,11 +84,14 @@ After you enable AI, only pages satisfying foreground, non-InPrivate, activity, 
 
 Account components, general query parameters, and URL fragments are removed before sending a URL. A YouTube video ID or Bilibili part parameter needed to identify content may remain. Known search-result, account, messaging, payment, and similar paths are excluded. Text extraction removes forms, editable areas, and some hidden elements, and masks email addresses in excerpts. **These measures do not guarantee anonymization or detection of all private content. Titles, URL paths, tasks, and page text can still contain personal or sensitive information. Do not add sites whose content you do not want to send to that service.**
 
+When you request access to a protected site, and periodically during a longer pass, FocusTab sends a fixed sample title to verify that your selected model can generate a valid reply. This shares the existing request limit. The verification input contains no actual page, article address, excerpt, or task. Protected sites remain blocked when AI is turned off or verification fails.
+
 The developer does not receive these AI requests or feedback. Your configured Ollama service and its administrators may independently log requests; access controls, logs, and retention are managed by that service. HTTP LAN connections do not provide transport encryption. Use a trusted network and HTTPS when available.
 
 ### Local storage and retention
 
 - Browser local storage holds preferences, the current task, explicit feedback, and aggregate pass usage and expiry. Preferences remain until changed, removed, or the extension is uninstalled. Ending a task removes its task record.
+- Linked article addresses are kept for the local calendar day. At the first startup or scheduled check after the day changes, only articles that still have an open tab or corresponding blocking page are kept. Tracking a link for this purpose does not transmit it to the developer or AI service.
 - Feedback is limited to the latest 200 records. The default validity period is 90 days, configurable from 1–365 days. Expired records are excluded from decisions first; removal from persistent storage occurs on a later feedback save or explicit clearing. The validity period is therefore not a promise of scheduled physical deletion. Undo deactivates feedback; Clear all feedback removes persistent feedback records.
 - Browser session storage holds current-page state, up to 50 cached decisions, request budgets, and temporary-pass runtime data. Cached data can include titles, URLs, reasons, and timestamps, but not complete page excerpts. The browser controls this storage lifetime; it is normally cleared after browser shutdown. Service-worker suspension does not clear it.
 - The extension does not use browser cloud-sync storage. Settings exports contain configuration but exclude task text, excerpts, and feedback. Exports may contain your configured LAN endpoint; keep them private. Uninstalling the extension or clearing extension data can remove local information. Browser backups, synchronization, and administrator systems are governed by their respective services.

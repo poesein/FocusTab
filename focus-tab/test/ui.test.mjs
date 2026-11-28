@@ -460,7 +460,7 @@ test('popup preview settings has a web fallback and page-controlled strings rema
   }
 });
 
-test('AI blocked-page correction submits feedback without silently granting a pass', async () => {
+test('AI block offers only the budgeted pass and no self-exemption', async () => {
   const calls = [],
     state = {
       config: structuredClone(DEFAULTS),
@@ -484,18 +484,9 @@ test('AI blocked-page correction submits feedback without silently granting a pa
   });
   try {
     const { document } = dom.window;
-    await until(() => !button(document, '这页与研究相关，纠正判断')?.disabled, 'loaded AI block');
-    button(document, '这页与研究相关，纠正判断').click();
-    await until(() => document.querySelector('.toast')?.textContent.includes('已纠正'));
-    assert.deepEqual(calls.find((call) => call.type === 'focus:feedback')?.payload, {
-      label: 'related',
-      remember: false,
-      ai: true,
-    });
-    assert.equal(
-      calls.some((call) => call.type === 'focus:pass'),
-      false
-    );
+    await until(() => button(document, '全部页面放行 10 分钟') && !button(document, '全部页面放行 10 分钟').disabled);
+    assert.equal(Boolean(button(document, '这页与研究相关，纠正判断')), false);
+    assert.equal(calls.some(call => call.type === 'focus:feedback'), false);
     button(document, '全部页面放行 10 分钟').click();
     await until(() => calls.some((call) => call.type === 'focus:pass'));
     assert.equal(calls.filter((call) => call.type === 'focus:pass').length, 1);
@@ -548,18 +539,17 @@ test('automatic popup allows checking and correcting without a research task and
     assert.match(document.querySelector('.task-card').textContent, /研究目标可选填/);
     assert.match(document.querySelector('.judgment').textContent, /AI 请求失败/);
     assert.equal(button(document, '检查当前页面').disabled, false);
-    assert.equal(button(document, '工作或学习').disabled, false);
     assert.equal(button(document, '娱乐消遣').disabled, false);
     assert.match(document.querySelector('.ai-error[role="alert"]').textContent, /403 Forbidden/);
     assert.match(document.querySelector('.detection-status').textContent, /上次请求失败/);
     button(document, '检查当前页面').click();
     await until(() => calls.some((call) => call.type === 'focus:check'));
-    await until(() => !button(document, '工作或学习').disabled);
-    button(document, '工作或学习').click();
+    assert.equal(Boolean(button(document, '工作或学习')), false);
+    await until(() => !button(document, '娱乐消遣').disabled);
+    button(document, '娱乐消遣').click();
     await until(() => calls.some((call) => call.type === 'focus:feedback'));
     assert.deepEqual(calls.find((call) => call.type === 'focus:feedback').payload, {
-      label: 'related',
-      remember: false,
+      label: 'unrelated', remember: false,
     });
     button(document, '打开 AI 连接设置').click();
     assert.equal(
@@ -704,7 +694,7 @@ test('popup explains missing pages and exposes the installed version and actual 
   }
 });
 
-test('automatic AI blocks can be corrected without a task and do not silently pass the page', async () => {
+test('automatic AI blocks have no manual exemption, with or without a task', async () => {
   const calls = [],
     state = {
       config: { ...structuredClone(DEFAULTS), aiEnabled: true, autoClassify: true },
@@ -724,22 +714,9 @@ test('automatic AI blocks can be corrected without a task and do not silently pa
   });
   try {
     const { document } = dom.window;
-    await until(
-      () =>
-        button(document, '这页属于工作或学习，纠正判断') &&
-        !button(document, '这页属于工作或学习，纠正判断').disabled
-    );
-    button(document, '这页属于工作或学习，纠正判断').click();
-    await until(() => calls.some((call) => call.type === 'focus:feedback'));
-    assert.deepEqual(calls.find((call) => call.type === 'focus:feedback').payload, {
-      label: 'related',
-      remember: false,
-      ai: true,
-    });
-    assert.equal(
-      calls.some((call) => call.type === 'focus:pass'),
-      false
-    );
+    await until(() => button(document, '全部页面放行 10 分钟'));
+    assert.equal(Boolean(button(document, '这页属于工作或学习，纠正判断')), false);
+    assert.equal(calls.some(call => ['focus:feedback', 'focus:pass'].includes(call.type)), false);
   } finally {
     dom.window.disposeUI();
     dom.window.close();
@@ -1149,7 +1126,7 @@ test('older status snapshots with waitSeconds still count down without inventing
   }
 });
 
-test('disabled temporary passes disappear completely while reading and correction remain available', async () => {
+test('disabled temporary passes and self-exemptions are absent while reading stays available', async () => {
   const calls = [],
     state = {
       config: { ...structuredClone(DEFAULTS), temporaryPassEnabled: false },
@@ -1181,11 +1158,8 @@ test('disabled temporary passes disappear completely while reading and correctio
   });
   try {
     const { document } = dom.window;
-    await until(
-      () =>
-        button(document, '这页属于工作或学习，纠正判断') &&
-        !button(document, '这页属于工作或学习，纠正判断').disabled
-    );
+    await until(() => document.querySelector('.blocked-actions'));
+    assert.equal(Boolean(button(document, '这页属于工作或学习，纠正判断')), false);
     assert.equal([...document.querySelectorAll('.blocked-actions button')].length, 0);
     assert.equal(document.querySelector('.pass-budget'), null);
     assert.doesNotMatch(document.querySelector('.blocked-page').textContent, /放行/);
@@ -1195,10 +1169,6 @@ test('disabled temporary passes disappear completely while reading and correctio
     assert.equal(reading.href, 'https://weread.qq.com/');
     assert.equal(reading.getAttribute('target'), null, 'reading opens in the current tab');
     assert.equal(reading.rel, 'noreferrer');
-    button(document, '这页属于工作或学习，纠正判断').click();
-    await until(() => document.querySelector('.toast').textContent.includes('已纠正'));
-    assert.match(document.querySelector('.toast').textContent, /重新打开原网址/);
-    assert.doesNotMatch(document.querySelector('.toast').textContent, /放行/);
     assert.equal(
       calls.some((call) => call.type === 'focus:pass'),
       false
@@ -1259,7 +1229,7 @@ test('the blocked page uses the final backend decision and actual granted minute
       document.querySelector('.pass-budget')?.textContent.includes('剩余 5 / 20 分钟')
     );
     const pass = button(document, '全部页面放行 5 分钟');
-    assert.match(document.querySelector('.blocked-page').textContent, /所有网站与标签页都暂停网址规则和 AI 拦截/);
+    assert.match(document.querySelector('.blocked-page').textContent, /所有标签页共享同一截止时间/);
     assert.match(document.querySelector('.blocked-page').textContent, /关闭当前标签页不影响放行/);
     assert.equal(pass.disabled, true, 'budget availability cannot override blocked.canPass=false');
     pass.click();

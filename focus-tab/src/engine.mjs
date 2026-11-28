@@ -1,3 +1,4 @@
+import { STRICT_RULE_BASE } from "./strict-sites.mjs";
 import { loadConfig, validatePatch } from "./config.mjs";
 import {
   blockedBy,
@@ -99,6 +100,7 @@ export class FocusEngine {
     );
     this.session = local.focusSession || null;
     this.feedback = (local.focusFeedback || [])
+      .filter((r) => !this.siteProtection || r.label === "unrelated")
       .filter((r) => r.created > this.now() - this.config.retentionDays * 864e5)
       .slice(-200);
     Object.assign(this.runtime, volatile.focusRuntime || {});
@@ -262,7 +264,7 @@ export class FocusEngine {
     }
     const previous = await this.api.declarativeNetRequest.getDynamicRules();
     await this.api.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: previous.map((r) => r.id),
+      removeRuleIds: previous.filter((r) => r.id < STRICT_RULE_BASE).map((r) => r.id),
       addRules: rules,
     });
     this.rulesDirty = false;
@@ -515,11 +517,12 @@ export class FocusEngine {
     );
     const deadlines = focusPasses.map((p) => p.until).filter((t) => t > now);
     if (this.session?.ends > now) deadlines.push(this.session.ends);
-    if (deadlines.length)
-      await this.api.alarms.create("focus-expiry", {
-        when: Math.min(...deadlines),
-      });
-    else await this.api.alarms.clear("focus-expiry");
+    const next = deadlines.length ? Math.min(...deadlines) : null;
+    if (next !== this.expiryAt) {
+      if (next) await this.api.alarms.create("focus-expiry", { when: next });
+      else await this.api.alarms.clear("focus-expiry");
+      this.expiryAt = next;
+    }
   }
   async foreground({ allowTransition = false } = {}) {
     this.currentCandidate = null;
@@ -1036,6 +1039,7 @@ export class FocusEngine {
         this.enqueue(async () => {
           if (!(await this.isCurrent(pending))) return;
           if (error.name === "FocusChangedError") return;
+          this.runtime.modelFailedAt = this.now();
           this.runtime.error =
             error.name === "AbortError"
               ? "AI 请求已超时；资料页保持开放，网址规则继续生效。"
@@ -1153,7 +1157,14 @@ export class FocusEngine {
   }
   async grantPass(tabId, original, focusPasses) {
     if (!this.config.temporaryPassEnabled) throw new Error("临时放行已关闭。");
-    const existing = this.activePass(focusPasses);
+    let existing = this.activePass(focusPasses);
+    let proof;
+    if (this.siteProtection?.covers(original)) {
+      const budget = this.passBudget();
+      if (!existing && !budget.canGrant) throw new Error(budget.reason);
+      proof = await this.siteProtection.check();
+      existing = this.activePass(focusPasses);
+    }
     const ruleId = GLOBAL_PASS_RULE_ID;
     const rule = globalPassRule();
     if (existing) {
@@ -1164,6 +1175,7 @@ export class FocusEngine {
         addRules: [rule],
       });
       this.globalPassUntil = existing.until;
+      await this.siteProtection?.accept(proof, existing.until);
       return { reused: true, until: existing.until };
     }
     const reservation = reservePass(
@@ -1279,6 +1291,7 @@ export class FocusEngine {
       throw error;
     }
     this.globalPassUntil = lease.until;
+    await this.siteProtection?.accept(proof, lease.until);
     return { reused: false, minutes: reservation.minutes, until: lease.until };
   }
   async snapshot() {
@@ -1427,6 +1440,8 @@ export class FocusEngine {
       return this.snapshot();
     }
     if (type === "focus:feedback") {
+      if (this.siteProtection && payload.label !== "unrelated")
+        throw new Error("手动纠错不能放行网页。");
       let a = this.runtime.active;
       const context = this.effectiveContext();
       if (payload.ai && Number.isInteger(sender.tab?.id)) {
@@ -1535,7 +1550,7 @@ export class FocusEngine {
         !original ||
         (payload.ai
           ? !this.matchesContext(stored)
-          : !blockedBy(original, this.config))
+          : !(blockedBy(original, this.config) || this.siteProtection?.covers(original)))
       )
         throw new Error("没有可放行的页面");
       await this.expirePasses();

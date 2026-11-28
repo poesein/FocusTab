@@ -1,6 +1,6 @@
 # 权限与数据声明 / Permissions and Data Declarations
 
-适用版本：0.1.8。以下是审核填写建议，需与实际上传包和后台字段逐项核对。不要因为没有 history 权限，就把网页标题、网址与文字外发申报为“不处理任何数据”。
+适用版本：0.1.10。以下是审核填写建议，需与实际上传包和后台字段逐项核对。不要因为没有 history 权限，就把网页标题、网址与文字外发申报为“不处理任何数据”。
 
 ## 单一用途 / Single purpose
 
@@ -13,13 +13,13 @@ English: Help users reduce distracting browsing in accordance with their own goa
 | Manifest 权限 | 中文理由 | English justification |
 | --- | --- | --- |
 | tabs | 读取当前标签页标题和网址以显示状态、检查分析资格，并将明确被拦截的页面跳转到本地说明页。全局临时放行到期时检查普通网页标签页以恢复规则。 | Read the current tab title and URL to show status and check analysis eligibility, redirect blocked pages to a local explanation page, and check ordinary web tabs when a global pass expires. |
-| webNavigation | 识别单页网站内部导航和片段变化，取消过期判断并按新页面执行规则。 | Detect in-page and fragment navigation on single-page websites, discard stale decisions, and enforce rules for the current page. |
-| storage | 在浏览器本地保存设置、任务、明确反馈和放行聚合额度；在会话存储中保存临时页面状态、调用预算与判断缓存。 | Store preferences, tasks, explicit feedback, and aggregate pass quotas locally; use session storage for temporary page state, request budgets, and decision caches. |
+| webNavigation | 识别单页导航、从资讯入口打开的文章和重定向，使已打开页面与新标签页执行同一额度。 | Recognize in-page navigation, outbound articles opened from listed news entries and redirects, so limits apply across tabs. |
+| storage | 在浏览器本地保存设置、任务、明确反馈、放行聚合额度以及从资讯入口打开的文章路径。在会话存储中保存临时页面状态、调用预算与判断缓存。 | Store preferences, tasks, explicit feedback, aggregate pass quotas, and linked article paths locally. Use session storage for temporary page state, request budgets, and decision caches. |
 | alarms | 调度限频检查、任务提醒和临时放行到期恢复；为后台工作进程休眠提供调度兜底。 | Schedule rate-limited checks, task reminders, and temporary-pass expiry, including wake-up scheduling for a suspended service worker. |
 | idle | 在设备闲置或锁定时暂停内容分析；不记录按键或鼠标输入。 | Pause content analysis when the device is idle or locked, without recording keyboard or mouse input. |
-| scripting | 仅当用户启用 AI 正文模式且页面符合分析条件时，注入随安装包提供的本地文字提取器。 | Inject the bundled local text extractor only when the user enables excerpt analysis and the page is eligible. |
+| scripting | 在符合条件的正文分析中注入随包文字提取器，并向从资讯入口打开的受限文章注入到期检查脚本。 | Inject the bundled text extractor for eligible excerpt analysis and the bundled expiry guard on linked news articles. |
 | notifications | 显示研究计时到期和页面可能偏离目标的提醒。 | Display task-expiry and potentially distracting-page notifications. |
-| declarativeNetRequest | 使用浏览器原生主页面请求规则执行用户配置的网址拦截，并在获批的全局放行期间临时允许访问。 | Apply configured URL blocking to main-frame requests using native browser rules and temporarily allow browsing during an approved global pass. |
+| declarativeNetRequest | 使用原生规则拦截受限页面、第三方内嵌和部分视频媒体请求。在额度和模型核验有效时开放受限主页面。 | Enforce URL rules on top-level pages, protected third-party embeds and selected video media. Allow protected top-level visits during verified, budgeted passes. |
 | http://*/* and https://*/* | 支持用户自定义任意公共网站规则、按条件提取页面文字，以及连接用户选择的本机或局域网 AI 地址；实际分析仍受站点名单、已知私密路径排除和活动状态限制。 | Support user-defined public website rules, conditional page-text extraction, and user-configured local/LAN AI endpoints. Actual analysis remains restricted by selected sites, known private-path exclusions, and activity checks. |
 
 ## 远程代码 / Remote code
@@ -32,7 +32,7 @@ English: Help users reduce distracting browsing in accordance with their own goa
 
 后台实际分类名称可能不同，按其说明选择。至少如实申报：
 
-- **浏览活动/浏览历史类网址信息 / Browsing activity or web-history URL information**：当前网页标题、网址及导航状态；不是读取浏览器历史 API 或保存连续全量历史。
+- **浏览活动/浏览历史类网址信息 / Browsing activity or web-history URL information**：当前网页标题、网址、导航状态以及在本机识别的资讯外链文章地址。不是读取浏览器历史 API 或保存连续全量历史。
 - **网站内容 / Website content**：页面标题、清洗网址、可选的限长文字摘录，以及用户输入的研究目标。即使正文模式关闭，标题和网址仍属于处理数据。
 
 上述数据用于扩展的专注功能。在启用 AI 后，部分发送至用户选择的本机或局域网 Ollama。开发者不接收、出售或用于广告画像。不能因接收方是用户自己的服务器，便把“外发/传输”回答为完全没有。

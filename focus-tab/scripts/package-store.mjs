@@ -16,7 +16,7 @@ if (path.dirname(out) !== path.resolve(root) || path.basename(out) !== 'dist-sto
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 const runtime = ['manifest.json', 'app.js', 'app.css', 'app.js.LEGAL.txt', 'background.js',
-  'extractor.js', 'index.html', 'popup.html', 'blocked.html', 'icons', 'licenses',
+  'extractor.js', 'strict-guard.js', 'strict-rules.json', 'index.html', 'popup.html', 'blocked.html', 'icons', 'licenses',
   'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 for (const item of runtime) await cp(path.join(root, 'dist', item), path.join(out, item), { recursive: true });
 const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8'));

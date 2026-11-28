@@ -286,7 +286,7 @@ function PassBudgetInfo({ budget, now, reused }) {
             </time>
           </p>
         )}
-      {reused && <p>所有页面正在放行。沿用当前截止时间，不会重新扣减额度或延长。</p>}
+      {reused && <p>当前已有共享放行时段。再次打开沿用同一截止时间，不会重新扣减额度或延长。</p>}
     </section>
   );
 }
@@ -619,21 +619,9 @@ function App() {
             尚未获得有效放行额度，暂不可放行。
           </p>
         )}
-        {location.hash === '#ai' && (
-          <button
-            class="text-button"
-            disabled={busy || !blocked || !hasContext}
-            onClick={async () => {
-              if (await act('feedback', { label: 'related', remember: false, ai: true }))
-                setNotice('已纠正；重新打开原网址时使用本次纠正。');
-            }}
-          >
-            {automatic ? '这页属于工作或学习，纠正判断' : '这页与研究相关，纠正判断'}
-          </button>
-        )}
         {passEnabled && (
           <p class="fine">
-            放行期间，所有网站与标签页都暂停网址规则和 AI 拦截，到期恢复。关闭当前标签页不影响放行；每日额度按获批时长扣减，提前结束不退回。
+            放行期间，所有标签页共享同一截止时间。受限网站还需模型核验通过，到期立即恢复拦截。关闭当前标签页不影响放行。额度按获批时长扣减，提前结束不退回。
           </p>
         )}
         {alerts}
@@ -704,7 +692,7 @@ function App() {
             <div class="error ai-error" role="alert" aria-live="assertive">
               <strong>AI 判断暂不可用</strong>
               <p>{state.error}</p>
-              <p>当前资料页保持开放，网址拦截继续生效。请检查 AI 地址、模型和访问权限。</p>
+              <p>受限网站保持拦截。请检查 AI 地址、模型和访问权限。</p>
               <button class="text-button" onClick={() => openSettingsPage('ai')}>
                 打开 AI 连接设置
               </button>
@@ -754,25 +742,11 @@ function App() {
           {state.diagnostics?.message && <p>{state.diagnostics.message}</p>}
         </details>
         <section class="feedback">
-          <span class="eyebrow">判断不合适？</span>
+          <span class="eyebrow">标记娱乐页面</span>
           <div class="feedback-buttons">
-            {['related', 'unrelated', 'uncertain'].map((label) => (
-              <button
-                key={label}
-                disabled={busy || !canJudge}
-                onClick={() => act('feedback', { label, remember })}
-              >
-                {label === 'related'
-                  ? automatic
-                    ? '工作或学习'
-                    : '在查资料'
-                  : label === 'unrelated'
-                  ? automatic
-                    ? '娱乐消遣'
-                    : '确实走神'
-                  : '暂不判断'}
-              </button>
-            ))}
+            <button disabled={busy || !canJudge} onClick={() => act('feedback', { label: 'unrelated', remember })}>
+              {automatic ? '娱乐消遣' : '确实走神'}
+            </button>
           </div>
           <label class="checkbox">
             <input
@@ -1336,7 +1310,7 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                     </Field>
                   </div>
                   <p class="fine">
-                    AI 连接失败或输出格式无效时，资料页保持开放，网址拦截继续工作。Ollama 若返回
+                    AI 连接失败或核验输出无效时，受限网站保持拦截。其他资料页继续按网址规则处理。Ollama 若返回
                     403，请在 NAS 仅允许此扩展来源：
                     <code>{state.extensionOrigin || '安装后显示扩展来源'}</code>。
                   </p>
@@ -1379,7 +1353,7 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                       '所有页面临时放行（分钟）',
                       1,
                       30,
-                      '所有网站与标签页共享这段放行时间，暂停网址规则和 AI 拦截，到期恢复；重复点击不延时、不重复扣减。',
+                      '所有网站与标签页共享这段放行时间。受限站点需通过模型核验。重复点击不延时、不重复扣减。',
                       draft.temporaryPassEnabled === false
                     )}
                     <div class="form-grid">
@@ -1405,8 +1379,8 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                     />
                   </div>
                   <div class="info-note">
-                    <strong>科研通的特殊处理</strong>
-                    <p>默认只拦截 /tophot 及其下级页面。首页、检索和文献互助等其他功能保持开放。</p>
+                    <strong>每日共享保护</strong>
+                    <p>B 站、知乎、今日热榜、科研通 /tophot、今日头条、澎湃及腾讯、新浪、搜狐、网易的新闻入口，以及从资讯入口打开的外站文章，每天共享最多 60 分钟。学术视频也占额度。仅在模型核验成功、放行有效时开放；科研通文献检索可直接使用。</p>
                   </div>
                 </>
               )}
@@ -1429,9 +1403,10 @@ function Settings({ config, section, setSection, onClose, save, act, state }) {
                     </p>
                   </div>
                   <div class="settings-card">
-                    <h3>纠错与反馈</h3>
+                    <h3>本地文章记录与反馈</h3>
+                    <p>从资讯入口打开的文章仅在本机记录站点和路径。跨日检查时只保留仍打开的文章。放行核验发送固定示例，不含实际文章或研究目标。</p>
                     <p>
-                      自动模式可标记“工作或学习”“娱乐消遣”“暂不判断”；研究模式可标记“在查资料”“确实走神”“暂不判断”。纠正仅匹配同一判断模式、同一目标（如有）、同一页面标题与网址。选择“以后也这样判断”才跨研究轮次复用。
+                      可以标记“娱乐消遣”或“确实走神”。选择记住后，用于识别同一页面的分心内容。所有受限网页都计入同一放行额度。
                     </p>
                     <p class="fine">
                       这是本地纠正规则，不会训练或修改 NAS 模型。最多保存 200 条，支持撤销和清除。

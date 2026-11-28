@@ -1,3 +1,5 @@
+import { nextMidnight } from "./strict-sites.mjs";
+
 function localDay(now) {
   const date = new Date(now);
   return [
@@ -30,25 +32,26 @@ export function describePassBudget(config, saved, now = Date.now()) {
   const { passDailyMinutes: dailyLimitMinutes, passCooldownMinutes: cooldownMinutes } = config;
   const remainingMinutes = Math.max(0, dailyLimitMinutes - record.usedMinutes);
   const cooldownUntil = record.lastPassEnds ? record.lastPassEnds + cooldownMinutes * 60000 : 0;
-  const grantMinutes = enabled ? Math.min(config.allowMinutes, remainingMinutes) : 0;
+  const midnight = nextMidnight(now);
+  const wholeMinutesLeft = Math.floor((midnight - now) / 60000);
+  const grantMinutes = enabled ? Math.min(config.allowMinutes, remainingMinutes, wholeMinutesLeft) : 0;
   const canGrant = enabled && grantMinutes > 0 && cooldownUntil <= now;
-  const date = new Date(now);
-  const midnight = new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate() + 1
-  ).getTime();
+
   const nextAvailableAt = !enabled
     ? null
     : Math.max(now, cooldownUntil, grantMinutes > 0 ? now : midnight);
   let reason;
   if (!enabled) reason = "临时放行已关闭。";
+  else if (remainingMinutes > 0 && wholeMinutesLeft === 0)
+    reason = "今日余下不足一分钟，零点后可按新一天额度申请。";
   else if (grantMinutes <= 0)
     reason = "今日临时放行总额度已用完，零点重置；冷却限制仍保留。";
   else if (cooldownUntil > now && record.lastPassEnds > now)
     reason = "所有网站与标签页正在全局放行，沿用当前截止时间，不重复扣减额度或延长。";
   else if (cooldownUntil > now)
     reason = "临时放行正在冷却，不能通过新开标签页绕过。";
+  else if (wholeMinutesLeft === grantMinutes && grantMinutes < remainingMinutes && grantMinutes < config.allowMinutes)
+    reason = "放行将在本地零点前结束，本次批准 " + grantMinutes + " 分钟。";
   else if (grantMinutes < config.allowMinutes)
     reason = `今日剩余 ${grantMinutes} 分钟，本次只批准 ${grantMinutes} 分钟。`;
   else

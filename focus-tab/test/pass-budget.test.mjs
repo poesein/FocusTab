@@ -56,13 +56,13 @@ test('daily usage follows browser local midnight while cooldown survives the day
   const approved = reservePass(DEFAULTS, null, before);
   const after = new Date(2026, 9, 19, 0, 1).getTime();
   const budget = describePassBudget(DEFAULTS, approved.next, after);
-  assert.equal(approved.next.usedMinutes, 10);
+  assert.equal(approved.next.usedMinutes, 2);
   assert.equal(budget.usedMinutes, 0);
   assert.equal(budget.remainingMinutes, 20);
   assert.equal(budget.cooldownUntil, approved.until + 10 * 60000);
   assert.equal(budget.canGrant, false);
   assert.equal(budget.nextAvailableAt, budget.cooldownUntil);
-  assert.equal(budget.waitSeconds, 17 * 60);
+  assert.equal(budget.waitSeconds, 9 * 60);
   assert.equal(describePassBudget(DEFAULTS, approved.next, budget.cooldownUntil).canGrant, true);
   assert.equal(
     normalizePassBudget({ day: 'invalid', usedMinutes: 123, lastPassEnds: NaN }, after).usedMinutes,
@@ -350,7 +350,7 @@ test('background enqueue reuses simultaneous cross-tab requests without double c
   const { api, state } = chromeMock({
     local: {
       focusConfig: {
-        aiEnabled: false,
+        aiEnabled: true,
         allowMinutes: 10,
         passDailyMinutes: 10,
         passCooldownMinutes: 5,
@@ -365,6 +365,8 @@ test('background enqueue reuses simultaneous cross-tab requests without double c
     title: '热点',
   });
   const oldChrome = globalThis.chrome;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ message: { content: JSON.stringify({ label: 'related', confidence: 1, reason: '测试' }) } });
   globalThis.chrome = api;
   try {
     await import('../src/background.mjs?pass-budget-queue');
@@ -381,5 +383,6 @@ test('background enqueue reuses simultaneous cross-tab requests without double c
     assert.equal(state.sessionRules.length, 1);
   } finally {
     globalThis.chrome = oldChrome;
+    globalThis.fetch = previousFetch;
   }
 });

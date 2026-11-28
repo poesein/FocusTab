@@ -185,7 +185,7 @@ export function isSearchResults(raw) {
   return false;
 }
 
-function isPrivatePage(u) {
+export function isPrivatePage(u) {
   if (u.username || u.password) return true;
   const path = analysisPath(u);
   // Account, message and private application routes are never sent to the model.
